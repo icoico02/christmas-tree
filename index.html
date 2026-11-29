@@ -25,10 +25,17 @@
   #stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000}
   #gl{
     touch-action:none;
+    object-fit:contain;
+    -webkit-touch-callout:none;
+    -webkit-tap-highlight-color:transparent;
     display:block;background:#02040a;
     width:min(100vw,177.7778vh);
     height:min(100vh,56.25vw);
   }
+
+  /* phones, tablets and tall windows: the scene recomposes to fill the screen */
+  body.is-fill #gl{width:100%;height:100%}
+  body{overscroll-behavior:none}
 
   /* ---------- interface (DOM, never recorded) ---------- */
   #ui{position:fixed;inset:0;pointer-events:none;transition:opacity .25s var(--ease-out)}
@@ -113,12 +120,20 @@
     letter-spacing:.3em;color:rgba(170,196,230,.48);text-transform:uppercase;
   }
 
-  @media (max-width:820px){
-    .brand{left:16px;top:16px;font-size:8px;letter-spacing:.26em}
+  @media (max-width:820px), (pointer:coarse){
+    .brand{left:calc(16px + env(safe-area-inset-left));top:calc(16px + env(safe-area-inset-top));font-size:8px;letter-spacing:.26em}
     .hint{display:none}
-    .controls{right:12px;bottom:14px;gap:6px}
-    .btn{padding:8px 10px;font-size:8px;letter-spacing:.14em}
-    #exportBar{bottom:64px}
+    .controls{right:calc(12px + env(safe-area-inset-right));bottom:calc(12px + env(safe-area-inset-bottom));gap:6px}
+    .btn{min-height:44px;padding:0 12px;font-size:9px;letter-spacing:.12em;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+    #exportBar{bottom:calc(68px + env(safe-area-inset-bottom));white-space:nowrap}
+    #exportBar .track{width:min(200px,36vw)}
+  }
+  @media (orientation:portrait) and (max-width:820px){
+    .controls{left:50%;right:auto;transform:translateX(-50%);width:max-content}
+  }
+  /* phones held sideways: a column down the right edge, clear of the star and the greeting */
+  @media (orientation:landscape) and (max-height:500px){
+    .controls{top:calc(10px + env(safe-area-inset-top));bottom:auto;flex-direction:column;align-items:stretch}
   }
   @media (prefers-reduced-motion:reduce){
     #boot .ring{animation:none}
@@ -210,6 +225,19 @@ const CONFIG = {
   ornaments: { count: 28 },
   snow: { count: 520, mobileCount: 200 },
   ripples: { rings: 7, perRing: 96 },
+  /* particle fireworks behind the tree once it is lit; sizes are fractions of the frame height */
+  fireworks: {
+    start: 7.8,            // first launch (s): right after the star bursts
+    interval: 0.95,        // seconds between shells once the opening volley is over
+    rise: 0.85,            // climb time
+    life: 2.3,             // burst lifetime
+    sparks: 150, mobileSparks: 84,
+    trail: 11, mobileTrail: 7,   // samples per spark streak
+    radius: [0.15, 0.25],
+    brightness: 1.7,       // above 1 feeds the bloom
+    reflection: 0.18,      // strength of the copy on the ice
+    colors: ['#ffc766', '#ff6f91', '#7fd0ff', '#7dffb2', '#c49bff', '#fff2d6'],
+  },
   /* pointer stirring the snow; distances are fractions of the frame height */
   mouse: {
     radius: 0.17,          // reach around the pointer
@@ -234,7 +262,8 @@ const CONFIG = {
 
   spin: { period: 34, rampStart: 7.0, rampEnd: 9.5 },
 
-  camera: { fov: 38, height: 0.40, distance: 4.13, pitch: 5.6, aimX: -0.17 },
+  camera: { fov: 38, height: 0.40, distance: 4.13, pitch: 5.6, aimX: -0.17,
+    fitHalfWidth: 0.98 },   // narrow screens widen the lens until this much of the scene fits sideways
 
   bloom: { strength: 0.6, radius: 0.55, threshold: 0.62 },
 
@@ -301,9 +330,16 @@ camera.updateMatrixWorld();
 scene.add(camera);
 
 const VFOV = CAM.fov * DEG;
-const PLANE_H = 2 * Math.tan(VFOV / 2);
-const PLANE_W = PLANE_H * ASPECT;
+const BASE_TAN = Math.tan(VFOV / 2);
 const HORIZON_UV = 0.5 - 0.5 * (Math.tan(CAM.pitch * DEG) / Math.tan(VFOV / 2));
+
+/* what the current frame looks like; applyView() keeps it up to date (16:9 values shown) */
+const VIEW = {
+  aspect: ASPECT, tanHalf: BASE_TAN, half: VFOV / 2, pitch: CAM.pitch * DEG, aimX: CAM.aimX,
+  portrait: 0, spread: 1, snowX: 1, snowTop: 3.2, ringTop: 3.0,
+  compact: false,        // phone / tablet / tall window
+  horizon: HORIZON_UV,
+};
 
 const composer = new EffectComposer(renderer);
 composer.setPixelRatio(BASE_DPR);
@@ -340,6 +376,8 @@ const backdropMaterial = new THREE.ShaderMaterial({
     uTreeBase: { value: new THREE.Vector2(0.5, 0.13) },
     uRes: { value: new THREE.Vector2(1600, 900) },
     uTreeGlow: { value: 0 },
+    uWide: { value: 1 },
+    uGlowX: { value: 1 },
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
@@ -357,6 +395,8 @@ const backdropMaterial = new THREE.ShaderMaterial({
     uniform vec2  uTreeBase;
     uniform vec2  uRes;
     uniform float uTreeGlow;
+    uniform float uWide;     // < 1 on tall screens, so ridges and curtains keep their shape
+    uniform float uGlowX;
 
     float hash21(vec2 p){
       p = fract(p * vec2(123.34, 456.21));
@@ -390,8 +430,9 @@ const backdropMaterial = new THREE.ShaderMaterial({
       float y = (p.y - uHorizon) / (1.0 - uHorizon);
       if (y < 0.0) return vec3(0.0);
       float x = p.x;
-      float warp = fbm3(vec2(x * 3.2 + uTime * 0.015, y * 1.3)) - 0.5;
-      float fibre = fbm3(vec2((x + warp * 0.10) * 46.0 - uTime * 0.05, y * 1.5 + uTime * 0.03));
+      float mx = (x - 0.5) * uWide + 0.5;
+      float warp = fbm3(vec2(mx * 3.2 + uTime * 0.015, y * 1.3)) - 0.5;
+      float fibre = fbm3(vec2((mx + warp * 0.10) * 46.0 - uTime * 0.05, y * 1.5 + uTime * 0.03));
       float rays = 0.40 + 0.85 * smoothstep(0.25, 0.80, fibre);
 
       vec3 green  = vec3(0.045, 0.560, 0.300);
@@ -401,10 +442,10 @@ const backdropMaterial = new THREE.ShaderMaterial({
       float envL = 1.0 - smoothstep(0.20, 0.50, x);
       float envR = smoothstep(0.54, 0.78, x);
 
-      float l1 = 0.62 + 0.09 * sin(x * 10.0 + uTime * 0.10) + warp * 0.24;
-      float l2 = 0.86 + 0.05 * sin(x * 7.0 - uTime * 0.07) + warp * 0.18;
-      float r1 = 0.58 + (x - 0.65) * 0.52 + 0.07 * sin(x * 13.0 - uTime * 0.09) + warp * 0.22;
-      float r2 = 0.90 + 0.05 * sin(x * 9.0 + uTime * 0.08) + warp * 0.20;
+      float l1 = 0.62 + 0.09 * sin(mx * 10.0 + uTime * 0.10) + warp * 0.24;
+      float l2 = 0.86 + 0.05 * sin(mx * 7.0 - uTime * 0.07) + warp * 0.18;
+      float r1 = 0.58 + (x - 0.65) * 0.52 + 0.07 * sin(mx * 13.0 - uTime * 0.09) + warp * 0.22;
+      float r2 = 0.90 + 0.05 * sin(mx * 9.0 + uTime * 0.08) + warp * 0.20;
 
       vec3 c = vec3(0.0);
       c += curtain(y - l1, 0.0016, 0.030, green, violet) * envL * 0.52;
@@ -445,7 +486,7 @@ const backdropMaterial = new THREE.ShaderMaterial({
       float streak = fbm3(vec2(p.x * 9.0, p.y * 55.0 + uTime * 0.05));
       c += vec3(0.014, 0.030, 0.055) * streak * exp(-wy * 3.0) * 0.60;
 
-      float bx = p.x - uTreeBase.x;
+      float bx = (p.x - uTreeBase.x) * uGlowX;
       float below = smoothstep(0.004, 0.10, uTreeBase.y - p.y);
       c += vec3(0.35, 0.55, 0.95) * exp(-bx * bx * 130.0) * below * 0.10 * uTreeGlow;
 
@@ -466,19 +507,20 @@ const backdropMaterial = new THREE.ShaderMaterial({
       c += vec3(0.62, 0.76, 1.0) * starField(p) * smoothstep(uHorizon + 0.01, uHorizon + 0.14, p.y) * 0.85;
       c += aurora(p);
 
+      float mx = (p.x - 0.5) * uWide + 0.5;
       float env = 0.34 + 0.66 * smoothstep(0.08, 0.34, abs(p.x - 0.53));
-      float farTop  = uHorizon + 0.006 + 0.135 * pow(peaks(p.x, 5.0, 6.0), 2.0) * env;
-      float nearTop = uHorizon + 0.004 + 0.062 * pow(peaks(p.x, 11.0, 8.0), 2.2) * env;
+      float farTop  = uHorizon + 0.006 + 0.135 * pow(peaks(mx, 5.0, 6.0), 2.0) * env;
+      float nearTop = uHorizon + 0.004 + 0.062 * pow(peaks(mx, 11.0, 8.0), 2.2) * env;
 
       float farFill = 1.0 - smoothstep(farTop - 0.0012, farTop + 0.0012, p.y);
-      float lit = smoothstep(-0.10, 0.10, peaks(p.x + 0.012, 5.0, 6.0) - peaks(p.x - 0.012, 5.0, 6.0));
+      float lit = smoothstep(-0.10, 0.10, peaks(mx + 0.012, 5.0, 6.0) - peaks(mx - 0.012, 5.0, 6.0));
       float grain = vnoise(vec2(p.x * 150.0 + p.y * 90.0, p.y * 120.0));
       float snowCap = smoothstep(0.050, 0.004, farTop - p.y + 0.022 * grain);
       vec3 snowCol = mix(vec3(0.032, 0.058, 0.115), vec3(0.125, 0.200, 0.340), lit);
       c = mix(c, mix(vec3(0.012, 0.022, 0.042), snowCol, snowCap), farFill);
 
       float nearFill = 1.0 - smoothstep(nearTop - 0.0012, nearTop + 0.0012, p.y);
-      float lit2 = smoothstep(-0.10, 0.10, peaks(p.x + 0.010, 11.0, 8.0) - peaks(p.x - 0.010, 11.0, 8.0));
+      float lit2 = smoothstep(-0.10, 0.10, peaks(mx + 0.010, 11.0, 8.0) - peaks(mx - 0.010, 11.0, 8.0));
       float cap2 = smoothstep(0.022, 0.002, nearTop - p.y + 0.012 * grain);
       c = mix(c, mix(vec3(0.004, 0.009, 0.018), mix(vec3(0.012, 0.024, 0.048), vec3(0.045, 0.078, 0.140), lit2), cap2), nearFill);
 
@@ -1208,7 +1250,6 @@ function makeSoftPoints(count, opacity) {
 const pointer = { x: 0, y: 0, lastX: 0, lastY: 0, vx: 0, vy: 0, active: false, fresh: true };
 let pointerDt = 0;
 const nudgeVec = new THREE.Vector3();
-const TAN_HALF = Math.tan((CAM.fov / 2) * DEG);
 
 function trackPointer(e) {
   const r = document.getElementById('gl').getBoundingClientRect();
@@ -1246,7 +1287,7 @@ function nudge(store, i, x, y, z) {
   let ax = -ox * M.spring, ay = -oy * M.spring;
   nudgeVec.set(x, y, z).project(camera);
   if (pointer.active && nudgeVec.z < 1) {
-    const dx = (nudgeVec.x * 0.5 + 0.5) * ASPECT + ox - pointer.x;
+    const dx = (nudgeVec.x * 0.5 + 0.5) * VIEW.aspect + ox - pointer.x;
     const dy = nudgeVec.y * 0.5 + 0.5 + oy - pointer.y;
     const d = Math.hypot(dx, dy);
     if (d < M.radius) {
@@ -1262,7 +1303,7 @@ function nudge(store, i, x, y, z) {
   ox += vx * pointerDt;
   oy += vy * pointerDt;
   store[k] = ox; store[k + 1] = oy; store[k + 2] = vx; store[k + 3] = vy;
-  const world = 2 * TAN_HALF * Math.max(0.6, CAM.distance - z);
+  const world = 2 * VIEW.tanHalf * Math.max(0.6, CAM.distance - z);
   return [x + ox * world, y + oy * world];
 }
 
@@ -1300,8 +1341,8 @@ scene.add(snow);
 function snowDrop(i, t) {
   const fall = fract(snowSeed[i] + t * 0.03);
   return {
-    x: snowX[i] + Math.sin(i * 1.7 + t * 0.18) * 0.16,
-    y: lerp(3.2, -0.08, fall),
+    x: snowX[i] * VIEW.snowX + Math.sin(i * 1.7 + t * 0.18) * 0.16,
+    y: lerp(VIEW.snowTop, -0.08, fall),
     z: snowZ[i] + Math.cos(i * 2.3 + t * 0.12) * 0.10,
   };
 }
@@ -1416,15 +1457,15 @@ function flakeState(f, t) {
   const travelled = (t + FLAKE.rush * (1 - Math.exp(-Math.max(0, t) / FLAKE.rushDecay))) * f.fall - f.lag;
   const phase = travelled < 0 ? travelled : fract(travelled);
   const dist = CAM.distance - f.z;
-  const halfW = Math.tan((CAM.fov / 2) * DEG) * ASPECT * dist * 1.05;
-  const top = CAM.height + Math.tan((CAM.pitch + CAM.fov / 2) * DEG) * dist + 0.16;
-  const bottom = CAM.height + Math.tan((CAM.pitch - CAM.fov / 2) * DEG) * dist - 0.16;
-  const fx = CAM.aimX * (dist / CAM.distance) + f.u * halfW + Math.sin(f.sway + t * 0.9) * 0.10;
+  const halfW = VIEW.tanHalf * VIEW.aspect * dist * 1.05;
+  const top = CAM.height + Math.tan(VIEW.pitch + VIEW.half) * dist + 0.16;
+  const bottom = CAM.height + Math.tan(VIEW.pitch - VIEW.half) * dist - 0.16;
+  const fx = VIEW.aimX * (dist / CAM.distance) + f.u * halfW + Math.sin(f.sway + t * 0.9) * 0.10;
   const fz = f.z + Math.cos(f.sway * 1.7 + t * 0.7) * 0.08;
   const w = f.circles ? smoothstep(FLAKE.orbit[0], FLAKE.orbit[1], t) : 0;
 
-  const ringY = lerp(3.0, -0.04, phase);
-  const around = (1 - clamp01(ringY / TREE.H)) * TREE.R * 1.1 + f.gap;
+  const ringY = lerp(VIEW.ringTop, -0.04, phase);
+  const around = (1 - clamp01(ringY / TREE.H)) * TREE.R * 1.1 + f.gap * VIEW.spread;
   const radius = lerp(Math.hypot(fx, fz), around, w);
   const angle = Math.atan2(fz, fx) - (f.circles ? spinAngle(t) * f.orbit : 0);  // same direction as the tree
   const z = Math.sin(angle) * radius;
@@ -1526,6 +1567,171 @@ scene.add(trail);
     c[i * 3] = 0.80; c[i * 3 + 1] = 0.90; c[i * 3 + 2] = 1.0;
     s[i] = 1.6 + f * 5.0;
   }
+}
+
+/* =====================================================================
+   FIREWORKS — screen-space particles behind the scene, a pure function of t
+   ===================================================================== */
+const FW = CONFIG.fireworks;
+const FW_SPARKS = IS_MOBILE ? FW.mobileSparks : FW.sparks;
+const FW_TRAIL = IS_MOBILE ? FW.mobileTrail : FW.trail;
+const FW_ROCKET = 14;                                     // samples in a rising trail
+const FW_PER_SHELL = FW_SPARKS * FW_TRAIL + FW_ROCKET + 1;
+const FW_SLOTS = Math.ceil((FW.rise + FW.life) / (FW.interval * 0.7)) + 1;
+
+const FIRE_WARM = new THREE.Color('#ffd9a0');
+const FIRE_FLASH = new THREE.Color('#fff4e0');
+
+const shells = (() => {
+  const rnd = mulberry32(CONFIG.seed + 900);
+  return Array.from({ length: 32 }, (_, k) => {
+    const pick = Math.floor(rnd() * FW.colors.length);
+    const kind = ['peony', 'peony', 'chrysanthemum', 'willow'][Math.floor(rnd() * 4)];
+    return {
+      side: k % 2,                                        // alternate left and right of the tree
+      across: rnd(), up: rnd(), size: rnd(),
+      kind,
+      main: new THREE.Color(kind === 'willow' ? FW.colors[0] : FW.colors[pick]),
+      inner: new THREE.Color(FW.colors[(pick + 2) % FW.colors.length]),
+      roll: rnd() * TAU,
+      drift: (rnd() - 0.5) * 0.08,
+      jitter: (rnd() - 0.5) * 0.3,
+    };
+  });
+})();
+
+/* one shared burst pattern: points spread evenly over a sphere, with uneven speeds */
+const sparkDirs = (() => {
+  const rnd = mulberry32(CONFIG.seed + 901);
+  return Array.from({ length: FW_SPARKS }, (_, i) => {
+    const z = 1 - 2 * (i + 0.5) / FW_SPARKS;
+    const r = Math.sqrt(1 - z * z);
+    const a = i * 2.399963;
+    return { x: Math.cos(a) * r, y: Math.sin(a) * r, speed: 0.72 + 0.28 * rnd(), seed: rnd() * TAU };
+  });
+})();
+
+/* an opening volley of three, then a steady rhythm */
+function launchTime(k) {
+  const base = k < 3 ? k * 0.42 : 1.7 + (k - 3) * FW.interval;
+  return FW.start + base + (k > 0 ? shells[k % shells.length].jitter : 0);
+}
+
+const fireGeometry = new THREE.BufferGeometry();
+for (const [name, width] of [['position', 3], ['aColor', 3], ['aSize', 1], ['aAlpha', 1]]) {
+  const attr = new THREE.BufferAttribute(new Float32Array(FW_SLOTS * FW_PER_SHELL * width), width);
+  fireGeometry.setAttribute(name, attr.setUsage(THREE.DynamicDrawUsage));
+}
+
+function firePoints(opacity) {
+  const points = new THREE.Points(fireGeometry, new THREE.ShaderMaterial({
+    uniforms: { uPixelRatio: U.pixelRatio, uViewScale: U.viewScale, uOpacity: { value: opacity }, uBoost: { value: FW.brightness } },
+    vertexShader: /* glsl */`
+      attribute vec3 aColor;
+      attribute float aSize, aAlpha;
+      uniform float uPixelRatio, uViewScale, uOpacity, uBoost;
+      varying vec3 vColor;
+      varying float vAlpha;
+      void main(){
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = aSize * uPixelRatio * uViewScale;
+        vColor = aColor * uBoost;
+        vAlpha = aAlpha * uOpacity;
+      }
+    `,
+    fragmentShader: SOFT_POINTS_FRAGMENT,
+    transparent: true, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false,
+  }));
+  points.frustumCulled = false;
+  points.renderOrder = -50;                               // first thing after the sky
+  camera.add(points);
+  return points;
+}
+const fireworks = firePoints(1);
+const fireMirror = firePoints(FW.reflection);
+
+function updateFireworks(t) {
+  const a = fireGeometry.attributes;
+  const planeH = 2 * VIEW.tanHalf;
+  const planeW = planeH * VIEW.aspect;
+  const horizon = VIEW.horizon;
+  const tall = VIEW.aspect < 1;
+  const sizeScale = tall ? clamp(VIEW.aspect * 1.5, 0.55, 1) : 1;
+
+  /* newest shell already launched, then walk back through the slots */
+  let newest = -1;
+  if (t >= FW.start) {
+    newest = t < FW.start + 1.7 ? 2 : 3 + Math.floor((t - FW.start - 1.7) / FW.interval);
+    while (newest >= 0 && launchTime(newest) > t) newest--;
+  }
+
+  let n = 0;
+  /* u: 0..1 across the frame, v: 0..1 up the frame */
+  const put = (u, v, color, size, alpha) => {
+    a.position.array[n * 3] = (u - 0.5) * planeW;
+    a.position.array[n * 3 + 1] = (v - 0.5) * planeH;
+    a.position.array[n * 3 + 2] = -1;
+    a.aColor.array[n * 3] = color.r; a.aColor.array[n * 3 + 1] = color.g; a.aColor.array[n * 3 + 2] = color.b;
+    a.aSize.array[n] = size;
+    a.aAlpha.array[n] = alpha * smoothstep(horizon + 0.012, horizon + 0.07, v);  // sink behind the ridge
+    n++;
+  };
+
+  for (let slot = 0; slot < FW_SLOTS; slot++) {
+    const k = newest - slot;
+    const age = k >= 0 ? t - launchTime(k) : -1;
+    if (age < 0 || age > FW.rise + FW.life) {
+      for (let i = 0; i < FW_PER_SHELL; i++) { a.aAlpha.array[n] = 0; n++; }
+      continue;
+    }
+    const s = shells[k % shells.length];
+    const edge = tall ? lerp(0.13, 0.34, s.across) : lerp(0.08, 0.30, s.across);
+    const u = s.side ? 1 - edge : edge;
+    const v = tall ? lerp(0.74, 0.90, s.up) : lerp(0.64, 0.85, s.up);
+    const R = lerp(FW.radius[0], FW.radius[1], s.size) * sizeScale;
+
+    /* rising rocket */
+    for (let j = 0; j < FW_ROCKET; j++) {
+      const q = (age - j * 0.028) / FW.rise;
+      const live = q > 0 && q < 1;
+      const e = easeOut(clamp01(q));
+      put(u + s.drift * (1 - e), lerp(horizon + 0.02, v, e), FIRE_WARM,
+        4.6 - j * 0.24, live ? Math.pow(1 - j / FW_ROCKET, 1.7) * 0.8 : 0);
+    }
+
+    const b = age - FW.rise;                              // time since the burst
+    put(u, v, FIRE_FLASH, 46, b >= 0 && b < 0.22 ? 0.55 * (1 - b / 0.22) : 0);
+
+    const willow = s.kind === 'willow';
+    const cr = Math.cos(s.roll), sr = Math.sin(s.roll);
+    for (let i = 0; i < FW_SPARKS; i++) {
+      const d = sparkDirs[i];
+      let dx, dy, speed = d.speed;
+      dx = d.x; dy = d.y;
+      const rx = dx * cr - dy * sr, ry = dx * sr + dy * cr;
+      const color = s.kind === 'peony' && i % 3 === 0 ? s.inner : s.main;
+      if (s.kind === 'peony' && i % 3 === 0) speed *= 0.62;
+      const gap = willow ? 0.042 : s.kind === 'chrysanthemum' ? 0.022 : 0.015;   // streak length
+      for (let j = 0; j < FW_TRAIL; j++) {
+        const at = b - j * gap;
+        let alpha = 0, pu = u, pv = v;
+        if (at > 0 && b < FW.life) {
+          const reach = 1 - Math.exp(-(willow ? 2.2 : 3.4) * at);
+          pu = u + (rx * speed * R * reach) / VIEW.aspect;
+          pv = v + ry * speed * R * reach - R * (willow ? 0.24 : 0.10) * at * at;
+          const left = 1 - b / FW.life;
+          const crackle = left < 0.45 ? 0.55 + 0.45 * Math.sin(d.seed * 7 + t * 28) : 1;
+          alpha = Math.pow(left, 0.85) * crackle * Math.pow(1 - j / FW_TRAIL, 1.2);
+        }
+        put(pu, pv, color, 7.4 * (1 - 0.65 * j / FW_TRAIL), alpha);
+      }
+    }
+  }
+  a.position.needsUpdate = a.aColor.needsUpdate = a.aSize.needsUpdate = a.aAlpha.needsUpdate = true;
+
+  /* the copy on the ice: flipped about the horizon and squashed */
+  fireMirror.scale.y = -0.75;
+  fireMirror.position.y = planeH * (1.75 * horizon - 0.875);
 }
 
 /* =====================================================================
@@ -1645,8 +1851,8 @@ function makeGreetingTexture() {
   return tex;
 }
 
-function screenPlane(texture, fx, fy, fw, fh, order) {
-  const geo = new THREE.PlaneGeometry(fw * PLANE_W, fh * PLANE_H);
+function screenPlane(texture, order) {
+  const geo = new THREE.PlaneGeometry(1, 1);
   const mat = new THREE.MeshBasicMaterial({
     map: texture,
     transparent: true,
@@ -1655,14 +1861,56 @@ function screenPlane(texture, fx, fy, fw, fh, order) {
     depthWrite: false,
   });
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(fx * PLANE_W, fy * PLANE_H, -1);
   mesh.renderOrder = order;
   mesh.frustumCulled = false;
   camera.add(mesh);
   return mesh;
 }
 
-const greeting = screenPlane(makeGreetingTexture(), 0.033, -0.418, 0.31, 0.1378, 30);
+/* centre and size are fractions of the frame, measured from its middle */
+function placePlane(mesh, fx, fy, fw, fh) {
+  const planeH = 2 * VIEW.tanHalf;
+  const planeW = planeH * VIEW.aspect;
+  mesh.position.set(fx * planeW, fy * planeH, -1);
+  mesh.scale.set(fw * planeW, fh * planeH, 1);
+}
+
+function placeOverlays() {
+  const a = VIEW.aspect;
+  const width = Math.min(0.31 * ASPECT, 0.86 * a);          // greeting width in frame heights (4:1 art)
+  placePlane(greeting, 0.033 * (VIEW.aimX / CAM.aimX), lerp(-0.418, -0.318, VIEW.portrait), width / a, width / 4);
+
+  if (!codeMesh) return;
+  let fx, fy, fw, fh;
+  if (VIEW.compact) {
+    /* small screens: tuck the panel into the top-left corner, clear of the tree */
+    const onScreen = (x, y) => {
+      const v = new THREE.Vector3(x, y, 0).project(camera);
+      return { x: v.x * 0.5 + 0.5, fromTop: 0.5 - v.y * 0.5 };
+    };
+    const tall = a < 1;
+    const left = 0.025;
+    const top = tall ? 0.065 : 0.115;                       // below the title in the corner
+    if (tall) {                                             // ends above the star's flash
+      fh = clamp(onScreen(0, TREE.H + 0.27).fromTop - top, 0.08, 0.22);
+      fw = clamp((fh * 3.2) / a, 0.4, 0.68);                // narrower when short, so more lines show
+    } else {                                                // ends left of the widest spiral turn
+      fw = clamp(onScreen(-TREE.R * 1.09 - 0.12, 0).x - left, 0.16, CONFIG.code.width);
+      fh = 0.5;
+    }
+    fx = -0.5 + left + fw / 2;
+    fy = 0.5 - top - fh / 2;
+  } else {
+    fw = CONFIG.code.width;
+    fh = CONFIG.code.height;
+    fx = -0.5 + 0.022 + fw / 2;
+    fy = 0;
+  }
+  placePlane(codeMesh, fx, fy, fw, fh);
+  codeTexture.repeat.set(1, (fh * codeTexture.image.width) / (codeTexture.image.height * fw * a));
+}
+
+const greeting = screenPlane(makeGreetingTexture(), 30);
 
 /* ---------- source layer ---------- */
 const TOKEN_RE = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)|\b(const|let|var|function|return|if|else|for|while|new|class|this|true|false|null|uniform|attribute|varying|void|float|vec2|vec3|vec4|gl_FragColor|gl_Position|gl_PointSize)\b|\b(\d+(?:\.\d+)?)\b/g;
@@ -1789,13 +2037,9 @@ function ensureCodePanel() {
   codeTexture.generateMipmaps = false;
   codeTexture.wrapT = THREE.RepeatWrapping;
 
-  const fw = CONFIG.code.width;
-  const fh = CONFIG.code.height;
-  const texel = (fw * PLANE_W) / W;
-  codeTexture.repeat.set(1, (fh * PLANE_H) / (H * texel));
-
-  codeMesh = screenPlane(codeTexture, -0.5 + 0.022 + fw / 2, 0, fw, fh, 31);
+  codeMesh = screenPlane(codeTexture, 31);
   codeMesh.visible = false;
+  placeOverlays();
 }
 
 function setCode(on) {
@@ -1984,6 +2228,7 @@ function render(t) {
   updateFlakes(t);
   updateRipples(t);
   updateTrail(t);
+  updateFireworks(t);
   updateBeads(t);
   updateGreeting(t);
   updateCode(t);
@@ -1994,24 +2239,68 @@ function render(t) {
 /* =====================================================================
    LAYOUT
    ===================================================================== */
+/* recompose camera, backdrop and overlays for a frame of this aspect.
+   At 16:9 every value equals the original desktop composition. */
+function applyView(aspect) {
+  const D = CAM.distance;
+  const portrait = 1 - smoothstep(0.7, 1.4, aspect);
+  const tanHalf = Math.max(BASE_TAN * lerp(1, 1.25, portrait), CAM.fitHalfWidth / (D * aspect));
+  const half = Math.atan(tanHalf);
+  const horizon = lerp(HORIZON_UV, 0.372, portrait);
+  const pitch = Math.atan((0.5 - horizon) * 2 * tanHalf);
+  const aimX = CAM.aimX * smoothstep(1.0, ASPECT, aspect);
+  const topAt = (dist) => CAM.height + Math.tan(pitch + half) * dist;
+  Object.assign(VIEW, {
+    aspect, tanHalf, half, pitch, aimX, portrait, horizon,
+    spread: clamp(aspect, 0.45, 1),
+    snowX: Math.min(1, (tanHalf * aspect) / (BASE_TAN * ASPECT)),
+    snowTop: Math.max(3.2, topAt(D + 1.7) + 0.1),
+    ringTop: Math.max(3.0, topAt(D + 1.0) + 0.1),
+  });
+
+  camera.fov = (2 * half) / DEG;
+  camera.aspect = aspect;
+  camera.position.set(0, CAM.height, D);
+  camera.lookAt(aimX, CAM.height + Math.tan(pitch) * D, 0);
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+
+  const u = backdropMaterial.uniforms;
+  u.uAspect.value = aspect;
+  u.uHorizon.value = horizon;
+  u.uWide.value = Math.min(1, lerp(1, aspect / ASPECT, 0.6));
+  u.uGlowX.value = Math.min(1, aspect / ASPECT) * (tanHalf / BASE_TAN);
+  const ndc = new THREE.Vector3(0, 0.02, 0).project(camera);
+  u.uTreeBase.value.set(ndc.x * 0.5 + 0.5, ndc.y * 0.5 + 0.5);
+  placeOverlays();
+}
+
+function sizeBuffers(w, h, dpr) {
+  renderer.setPixelRatio(dpr);
+  renderer.setSize(w, h, false);
+  composer.setPixelRatio(dpr);
+  composer.setSize(w, h);
+  U.pixelRatio.value = dpr;
+  /* a wider lens draws the world smaller, so point sprites shrink with it */
+  U.viewScale.value = clamp((h / 900) * (BASE_TAN / VIEW.tanHalf), 0.34, 1.3);
+  backdropMaterial.uniforms.uRes.value.set(w * dpr, h * dpr);
+}
+
 function layout() {
   if (exporting) return;
+  const fill = matchMedia('(pointer: coarse)').matches || innerWidth < innerHeight;
+  document.body.classList.toggle('is-fill', fill);
+  VIEW.compact = fill;
   const rect = canvas.getBoundingClientRect();
   const w = Math.max(1, Math.round(rect.width));
   const h = Math.max(1, Math.round(rect.height));
-  renderer.setPixelRatio(BASE_DPR);
-  renderer.setSize(w, h, false);
-  composer.setPixelRatio(BASE_DPR);
-  composer.setSize(w, h);
-  U.pixelRatio.value = BASE_DPR;
-  U.viewScale.value = clamp(h / 900, 0.34, 1.3);
-  backdropMaterial.uniforms.uRes.value.set(w * BASE_DPR, h * BASE_DPR);
-
-  const ndc = new THREE.Vector3(0, 0.02, 0).project(camera);
-  backdropMaterial.uniforms.uTreeBase.value.set(ndc.x * 0.5 + 0.5, ndc.y * 0.5 + 0.5);
+  applyView(w / h);
+  sizeBuffers(w, h, BASE_DPR);
 }
 
 window.addEventListener('resize', layout);
+window.addEventListener('orientationchange', layout);
+if (window.visualViewport) window.visualViewport.addEventListener('resize', layout);
 
 /* =====================================================================
    CONTROLS
@@ -2052,6 +2341,19 @@ function toggleUI() {
   ui.classList.toggle('is-hidden');
 }
 
+/* touch screens have no H key: a short, still tap on the picture hides or shows the buttons
+   (dragging a finger stirs the snow instead) */
+let tapStart = null;
+canvas.addEventListener('pointerdown', (e) => {
+  tapStart = e.pointerType === 'touch' ? { x: e.clientX, y: e.clientY, at: performance.now() } : null;
+});
+canvas.addEventListener('pointerup', (e) => {
+  if (!tapStart) return;
+  const still = Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) < 10;
+  if (still && performance.now() - tapStart.at < 300) toggleUI();
+  tapStart = null;
+});
+
 btnPause.addEventListener('click', togglePause);
 btnReplay.addEventListener('click', replay);
 btnSource.addEventListener('click', () => setCode(!codeOn));
@@ -2067,7 +2369,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 /* =====================================================================
-   VIDEO EXPORT — MediaRecorder, 1920×1080, 60 fps, from t = 0
+   VIDEO EXPORT — MediaRecorder, 1920×1080 (1080×1920 on tall screens), 60 fps, from t = 0
    ===================================================================== */
 const MIMES = [
   ['video/mp4;codecs=avc1.64002A', 'mp4'],
@@ -2111,13 +2413,11 @@ async function startExport() {
   if (codeOn) ensureCodePanel();
   codeFade = codeOn ? 1 : 0;
 
-  renderer.setPixelRatio(1);
-  composer.setPixelRatio(1);
-  renderer.setSize(1920, 1080, false);
-  composer.setSize(1920, 1080);
-  U.pixelRatio.value = 1;
-  U.viewScale.value = clamp(1080 / 900, 0.34, 1.3);
-  backdropMaterial.uniforms.uRes.value.set(1920, 1080);
+  const tall = VIEW.aspect < 1;
+  const outW = tall ? 1080 : 1920;
+  const outH = tall ? 1920 : 1080;
+  applyView(outW / outH);
+  sizeBuffers(outW, outH, 1);
 
   clockT = 0;
   render(0);
@@ -2166,14 +2466,7 @@ function restoreAfterExport() {
   exportBar.classList.remove('is-on');
   btnExport.disabled = false;
 
-  const rect = canvas.getBoundingClientRect();
-  renderer.setPixelRatio(BASE_DPR);
-  composer.setPixelRatio(BASE_DPR);
-  renderer.setSize(Math.max(1, Math.round(rect.width)), Math.max(1, Math.round(rect.height)), false);
-  composer.setSize(Math.max(1, Math.round(rect.width)), Math.max(1, Math.round(rect.height)));
-  U.pixelRatio.value = BASE_DPR;
-  U.viewScale.value = clamp(rect.height / 900, 0.34, 1.3);
-  backdropMaterial.uniforms.uRes.value.set(rect.width * BASE_DPR, rect.height * BASE_DPR);
+  layout();
 
   clockT = CONFIG.duration;
   playing = true;
