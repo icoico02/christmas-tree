@@ -1,0 +1,2256 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<meta name="theme-color" content="#02040a" />
+<title>Particle Christmas Tree · 20s</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Great+Vibes&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ease-out: cubic-bezier(.23,1,.32,1);
+    --ink: rgba(210,228,250,.78);
+    --ink-dim: rgba(168,192,224,.42);
+    --line: rgba(170,200,245,.14);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;background:#000;overflow:hidden;user-select:none;
+    -webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,"PingFang SC",sans-serif;
+  }
+  #stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000}
+  #gl{
+    touch-action:none;
+    display:block;background:#02040a;
+    width:min(100vw,177.7778vh);
+    height:min(100vh,56.25vw);
+  }
+
+  /* ---------- interface (DOM, never recorded) ---------- */
+  #ui{position:fixed;inset:0;pointer-events:none;transition:opacity .25s var(--ease-out)}
+  #ui.is-hidden{opacity:0}
+  #ui.is-hidden .controls,#ui.is-hidden .btn{pointer-events:none}
+  body.is-exporting #ui{opacity:0;pointer-events:none}
+
+  .brand{
+    position:absolute;left:28px;top:24px;
+    font-size:9.5px;letter-spacing:.34em;text-transform:uppercase;
+    color:var(--ink-dim);font-weight:600;
+  }
+  .brand b{color:rgba(226,238,255,.88);font-weight:600}
+
+  .hint{
+    position:absolute;left:28px;bottom:26px;display:flex;gap:14px;
+    font:9px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;
+    letter-spacing:.13em;text-transform:uppercase;color:rgba(160,185,220,.32);
+  }
+  .hint span{white-space:nowrap}
+  .hint em{font-style:normal;color:rgba(200,222,250,.55)}
+
+  .controls{position:absolute;right:26px;bottom:24px;display:flex;gap:8px;pointer-events:auto}
+  .btn{
+    appearance:none;-webkit-appearance:none;cursor:pointer;
+    padding:9px 13px 8px;border-radius:999px;
+    border:1px solid var(--line);
+    background:linear-gradient(180deg,rgba(22,36,60,.5),rgba(8,14,26,.45));
+    color:rgba(206,224,248,.72);
+    font:600 9px/1 -apple-system,BlinkMacSystemFont,"SF Pro Text",Arial,sans-serif;
+    letter-spacing:.18em;text-transform:uppercase;
+    backdrop-filter:blur(14px) saturate(130%);
+    -webkit-backdrop-filter:blur(14px) saturate(130%);
+    transition:color .16s var(--ease-out),border-color .16s var(--ease-out),
+               background-color .16s var(--ease-out),transform .16s var(--ease-out),opacity .2s;
+    white-space:nowrap;
+  }
+  @media (hover:hover) and (pointer:fine){
+    .btn:hover{color:#eaf4ff;border-color:rgba(190,215,255,.38);transform:translateY(-1px)}
+  }
+  .btn:active{transform:scale(.98)}
+  .btn:focus-visible{outline:1px solid rgba(170,205,255,.7);outline-offset:3px}
+  .btn.is-on{color:#eaf4ff;border-color:rgba(150,200,255,.5);background:linear-gradient(180deg,rgba(54,102,178,.55),rgba(18,38,74,.55))}
+  .btn-primary{
+    color:rgba(232,244,255,.92);border-color:rgba(150,200,255,.3);
+    background:linear-gradient(180deg,rgba(44,84,148,.55),rgba(14,30,58,.55));
+  }
+  .btn[disabled]{opacity:.4;pointer-events:none}
+
+  /* ---------- export progress (DOM, never recorded) ---------- */
+  #exportBar{
+    position:fixed;left:50%;bottom:26px;transform:translate(-50%,10px);
+    display:flex;align-items:center;gap:12px;padding:10px 16px;border-radius:999px;
+    border:1px solid rgba(180,210,255,.18);background:rgba(6,12,22,.74);
+    backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+    opacity:0;pointer-events:none;
+    transition:opacity .25s var(--ease-out),transform .25s var(--ease-out);
+    font:10px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;color:rgba(210,230,255,.82);
+    z-index:20;
+  }
+  #exportBar.is-on{opacity:1;transform:translate(-50%,0)}
+  #exportBar .dot{width:6px;height:6px;border-radius:50%;background:#ff6b7a;box-shadow:0 0 10px rgba(255,107,122,.9);animation:rec 1.2s ease-in-out infinite}
+  #exportBar .track{width:200px;height:2px;background:rgba(160,190,240,.16);border-radius:2px;overflow:hidden}
+  #exportBar .track i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#8fb8ff,#e8f2ff);box-shadow:0 0 12px #9ac2ff}
+  @keyframes rec{0%,100%{opacity:1}50%{opacity:.25}}
+
+  /* ---------- boot ---------- */
+  #boot{
+    position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
+    background:#02040a;transition:opacity .7s var(--ease-out),visibility .7s;
+  }
+  #boot.is-done{opacity:0;visibility:hidden}
+  #boot .ring{
+    width:26px;height:26px;border-radius:50%;
+    border:1px solid rgba(160,195,245,.16);border-top-color:rgba(205,228,255,.8);
+    animation:spin 1.15s linear infinite;
+  }
+  @keyframes spin{to{transform:rotate(360deg)}}
+  #boot p{
+    margin:0;padding:0 24px;text-align:center;
+    font:9px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace;
+    letter-spacing:.3em;color:rgba(170,196,230,.48);text-transform:uppercase;
+  }
+
+  @media (max-width:820px){
+    .brand{left:16px;top:16px;font-size:8px;letter-spacing:.26em}
+    .hint{display:none}
+    .controls{right:12px;bottom:14px;gap:6px}
+    .btn{padding:8px 10px;font-size:8px;letter-spacing:.14em}
+    #exportBar{bottom:64px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    #boot .ring{animation:none}
+    #ui{transition:none}
+    #exportBar .dot{animation:none}
+  }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="gl" aria-label="粒子圣诞树动画"></canvas></div>
+
+<div id="ui">
+  <div class="brand"><b>PARTICLE NOËL</b> · 20 S</div>
+  <div class="hint">
+    <span><em>SPACE</em> 暂停</span><span><em>R</em> 重播</span><span><em>H</em> 隐藏</span><span><em>C</em> 源码</span>
+  </div>
+  <div class="controls">
+    <button class="btn" id="btnSource" type="button">SOURCE</button>
+    <button class="btn" id="btnReplay" type="button">REPLAY</button>
+    <button class="btn" id="btnPause" type="button">PAUSE</button>
+    <button class="btn btn-primary" id="btnExport" type="button">EXPORT 1080P</button>
+  </div>
+</div>
+
+<div id="exportBar">
+  <span class="dot"></span>
+  <span>REC</span>
+  <div class="track"><i id="exportFill"></i></div>
+  <span id="exportTime">00:00 / 00:20</span>
+</div>
+
+<div id="boot">
+  <div class="ring"></div>
+  <p id="bootMsg">Generating particles</p>
+</div>
+
+<script>
+  window.addEventListener('error', function (e) {
+    var m = document.getElementById('bootMsg');
+    if (m && !document.getElementById('boot').classList.contains('is-done')) {
+      m.textContent = '加载失败 · 需要联网加载 three.js CDN';
+    }
+    console.error(e.message || e);
+  }, true);
+</script>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+/* =====================================================================
+   CONFIG — every number that shapes the piece lives here
+   ===================================================================== */
+const CONFIG = {
+  seed: 20261225,
+  duration: 20,
+
+  timeline: {
+    intro: 1.5,    // star alone above the horizon
+    flight: 2.5,   // star reaches the spiral foot
+    grow: 7.0,     // spiral complete, star at the crown
+    burst: 7.8,    // star bloom + sparks
+    reveal: 9.5,   // ornaments + greeting settled
+  },
+
+  tree: {
+    height: 1.85,
+    radius: 0.78,
+    tiers: 11,             // branch layers (10–14)
+    count: 25000,          // desktop particles
+    mobileCount: 9000,
+    spiralTurns: 5,
+    spiralPhase: Math.PI,  // the spiral foot sits on the left
+    branches: 9,
+  },
+
+  ornaments: { count: 28 },
+  snow: { count: 520, mobileCount: 200 },
+  ripples: { rings: 7, perRing: 96 },
+  /* pointer stirring the snow; distances are fractions of the frame height */
+  mouse: {
+    radius: 0.17,          // reach around the pointer
+    push: 3.2,             // shove away from the pointer
+    wind: 9.0,             // drag along with pointer movement
+    spring: 3.0,           // pull back to the natural path
+    damping: 2.6,
+  },
+  /* large snowflakes: fall while the star climbs, then circle the turning tree */
+  flakes: {
+    count: 280, mobileCount: 110,
+    orbitShare: 0.36,       // the rest keep falling across the whole screen
+    size: [6, 54],           // px at 900px tall, seen from the tree's distance
+    rush: 4.0,              // the first snowfall hurries down (extra seconds of travel)...
+    rushDecay: 3.5,         // ...and settles to its normal speed over this many seconds
+    fall: [0.075, 0.13],     // fall cycles per second
+    orbit: [7.0, 9.8],       // falling -> circling blend (s)
+    orbitSpeed: [3.0, 5.0],  // times the tree's own spin
+    gap: [0.12, 1.00],       // distance outside the branches
+  },
+  sparks: 96,
+
+  spin: { period: 34, rampStart: 7.0, rampEnd: 9.5 },
+
+  camera: { fov: 38, height: 0.40, distance: 4.13, pitch: 5.6, aimX: -0.17 },
+
+  bloom: { strength: 0.6, radius: 0.55, threshold: 0.62 },
+
+  greeting: {
+    text: 'Merry Christmas',
+    font: '"Great Vibes", "Snell Roundhand", "Zapfino", "Brush Script MT", cursive',
+  },
+
+  code: { width: 0.35, height: 0.8, scroll: 0.026 },  // scroll: source panels per second
+
+  colors: {
+    silver: '#e6efff', ice: '#8fc4ff', beam: '#bcd8ff',
+    gold: '#ffcf7e', red: '#ff5566', green: '#59e8a4', white: '#f4f8ff',
+  },
+};
+
+const TAU = Math.PI * 2;
+const DEG = Math.PI / 180;
+const ASPECT = 16 / 9;
+const TL = CONFIG.timeline;
+const IS_MOBILE = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || innerWidth < 860;
+
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const lerp = (a, b, t) => a + (b - a) * t;
+const smoothstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+const fract = (v) => v - Math.floor(v);
+
+/* deterministic PRNG — same geometry on every load */
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function twinkle(seed, t) {
+  const wave = 0.5 + 0.5 * Math.sin(seed + t);
+  return 0.2 + 0.8 * Math.pow(wave, 6);
+}
+
+/* =====================================================================
+   RENDERER / CAMERA / COMPOSER
+   ===================================================================== */
+const canvas = document.getElementById('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, powerPreference: 'high-performance' });
+const BASE_DPR = Math.min(window.devicePixelRatio || 1, IS_MOBILE ? 1.5 : 1.75);
+renderer.setPixelRatio(BASE_DPR);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.06;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.setClearColor(0x02040a, 1);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(CONFIG.camera.fov, ASPECT, 0.1, 120);
+const CAM = CONFIG.camera;
+camera.position.set(0, CAM.height, CAM.distance);
+camera.lookAt(CAM.aimX, CAM.height + Math.tan(CAM.pitch * DEG) * CAM.distance, 0);
+camera.updateMatrixWorld();
+scene.add(camera);
+
+const VFOV = CAM.fov * DEG;
+const PLANE_H = 2 * Math.tan(VFOV / 2);
+const PLANE_W = PLANE_H * ASPECT;
+const HORIZON_UV = 0.5 - 0.5 * (Math.tan(CAM.pitch * DEG) / Math.tan(VFOV / 2));
+
+const composer = new EffectComposer(renderer);
+composer.setPixelRatio(BASE_DPR);
+composer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(1600, 900), CONFIG.bloom.strength, CONFIG.bloom.radius, CONFIG.bloom.threshold);
+composer.addPass(bloomPass);
+/* r169's blur weights are nearly flat (box-like), which turns bright spots into
+   square halos. Swap in a real Gaussian: sigma = old radius, cut off at 2.6 sigma. */
+for (const m of bloomPass.separableBlurMaterials) {
+  const sigma = m.defines.KERNEL_RADIUS;
+  const radius = Math.ceil(sigma * 2.6);
+  m.defines.KERNEL_RADIUS = radius;
+  m.uniforms.gaussianCoefficients.value =
+    Array.from({ length: radius }, (_, i) => 0.39894 * Math.exp(-0.5 * i * i / (sigma * sigma)) / sigma);
+  m.needsUpdate = true;
+}
+composer.addPass(new OutputPass());
+
+const U = {
+  time: { value: 0 },
+  pixelRatio: { value: BASE_DPR },
+  viewScale: { value: 1 },
+};
+
+/* =====================================================================
+   BACKDROP — one procedural full-screen shader:
+   sky, stars, aurora, mountains, ice, reflections, grade
+   ===================================================================== */
+const backdropMaterial = new THREE.ShaderMaterial({
+  uniforms: {
+    uTime: U.time,
+    uAspect: { value: ASPECT },
+    uHorizon: { value: HORIZON_UV },
+    uTreeBase: { value: new THREE.Vector2(0.5, 0.13) },
+    uRes: { value: new THREE.Vector2(1600, 900) },
+    uTreeGlow: { value: 0 },
+  },
+  vertexShader: /* glsl */`
+    varying vec2 vUv;
+    void main(){
+      vUv = uv;
+      gl_Position = vec4(position.xy, 1.0, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */`
+    precision highp float;
+    varying vec2 vUv;
+    uniform float uTime;
+    uniform float uAspect;
+    uniform float uHorizon;
+    uniform vec2  uTreeBase;
+    uniform vec2  uRes;
+    uniform float uTreeGlow;
+
+    float hash21(vec2 p){
+      p = fract(p * vec2(123.34, 456.21));
+      p += dot(p, p + 45.32);
+      return fract(p.x * p.y);
+    }
+    float vnoise(vec2 p){
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      float a = hash21(i);
+      float b = hash21(i + vec2(1.0, 0.0));
+      float c = hash21(i + vec2(0.0, 1.0));
+      float d = hash21(i + vec2(1.0, 1.0));
+      return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+    }
+    float fbm3(vec2 p){
+      float v = 0.0;
+      v += 0.50 * vnoise(p); p = p * 2.03 + vec2(11.7, 5.1);
+      v += 0.25 * vnoise(p); p = p * 2.01 + vec2(5.3, 9.2);
+      v += 0.125 * vnoise(p);
+      return v / 0.875;
+    }
+
+    vec3 curtain(float d, float down, float up, vec3 low, vec3 high){
+      float b = exp(-d * d / (d > 0.0 ? up : down));
+      return mix(low, high, smoothstep(-0.01, 0.17, d)) * b;
+    }
+
+    vec3 aurora(vec2 p){
+      float y = (p.y - uHorizon) / (1.0 - uHorizon);
+      if (y < 0.0) return vec3(0.0);
+      float x = p.x;
+      float warp = fbm3(vec2(x * 3.2 + uTime * 0.015, y * 1.3)) - 0.5;
+      float fibre = fbm3(vec2((x + warp * 0.10) * 46.0 - uTime * 0.05, y * 1.5 + uTime * 0.03));
+      float rays = 0.40 + 0.85 * smoothstep(0.25, 0.80, fibre);
+
+      vec3 green  = vec3(0.045, 0.560, 0.300);
+      vec3 teal   = vec3(0.030, 0.300, 0.420);
+      vec3 violet = vec3(0.330, 0.110, 0.660);
+
+      float envL = 1.0 - smoothstep(0.20, 0.50, x);
+      float envR = smoothstep(0.54, 0.78, x);
+
+      float l1 = 0.62 + 0.09 * sin(x * 10.0 + uTime * 0.10) + warp * 0.24;
+      float l2 = 0.86 + 0.05 * sin(x * 7.0 - uTime * 0.07) + warp * 0.18;
+      float r1 = 0.58 + (x - 0.65) * 0.52 + 0.07 * sin(x * 13.0 - uTime * 0.09) + warp * 0.22;
+      float r2 = 0.90 + 0.05 * sin(x * 9.0 + uTime * 0.08) + warp * 0.20;
+
+      vec3 c = vec3(0.0);
+      c += curtain(y - l1, 0.0016, 0.030, green, violet) * envL * 0.52;
+      c += curtain(y - l2, 0.0030, 0.012, teal, violet) * envL * 0.28;
+      c += curtain(y - r1, 0.0018, 0.036, green, violet) * envR * 0.70;
+      c += curtain(y - r2, 0.0040, 0.016, violet, violet) * envR * 0.46;
+      return c * rays;
+    }
+
+    float peaks(float x, float seed, float freq){
+      float a = 1.0 - abs(2.0 * vnoise(vec2(x * freq + seed, seed)) - 1.0);
+      float b = 1.0 - abs(2.0 * vnoise(vec2(x * freq * 2.7 + seed * 1.7, seed * 3.0)) - 1.0);
+      float c = vnoise(vec2(x * freq * 11.0, seed * 5.0));
+      return a * a * 0.68 + b * 0.24 + c * 0.08;
+    }
+
+    float starField(vec2 p){
+      vec2 g = vec2(p.x * uAspect, p.y) * 190.0;
+      vec2 id = floor(g);
+      vec2 f = fract(g) - 0.5;
+      float h1 = hash21(id);
+      float h2 = hash21(id + vec2(19.1, 7.3));
+      vec2 off = (vec2(h1, h2) - 0.5) * 0.7;
+      float d = length(f - off);
+      float core = smoothstep(0.038, 0.0, d);
+      float tw = 0.55 + 0.45 * sin(uTime * (0.7 + h1 * 2.2) + h2 * 41.0);
+      return core * step(0.995, h1) * tw * (0.20 + 0.80 * h2);
+    }
+
+    vec3 water(vec2 p){
+      float wy = clamp((uHorizon - p.y) / max(0.0001, uHorizon), 0.0, 1.0);
+      vec3 c = mix(vec3(0.010, 0.024, 0.046), vec3(0.0016, 0.0045, 0.011), pow(wy, 0.35));
+
+      float mir = uHorizon + (uHorizon - p.y) * 1.65;
+      vec3 refl = aurora(vec2(p.x + 0.0018 * sin(p.y * 140.0 + uTime * 0.9), mir));
+      c += refl * 0.36 * exp(-wy * 0.5);
+
+      float streak = fbm3(vec2(p.x * 9.0, p.y * 55.0 + uTime * 0.05));
+      c += vec3(0.014, 0.030, 0.055) * streak * exp(-wy * 3.0) * 0.60;
+
+      float bx = p.x - uTreeBase.x;
+      float below = smoothstep(0.004, 0.10, uTreeBase.y - p.y);
+      c += vec3(0.35, 0.55, 0.95) * exp(-bx * bx * 130.0) * below * 0.10 * uTreeGlow;
+
+      float baseGlow = exp(-(bx * bx * 320.0 + pow((p.y - uTreeBase.y) / 0.030, 2.0)));
+      c += vec3(0.26, 0.44, 0.85) * baseGlow * 0.20 * uTreeGlow;
+
+      c += vec3(0.10, 0.18, 0.32) * exp(-abs(p.y - uHorizon) * 320.0) * 0.42;
+      return c;
+    }
+
+    void main(){
+      vec2 p = vUv;
+      float sy = clamp((p.y - uHorizon) / (1.0 - uHorizon), 0.0, 1.0);
+
+      vec3 c = mix(vec3(0.0048, 0.0110, 0.0250), vec3(0.0007, 0.0015, 0.0042), pow(sy, 0.5));
+      c += vec3(0.010, 0.022, 0.048) * exp(-max(0.0, p.y - uHorizon) * 22.0);
+
+      c += vec3(0.62, 0.76, 1.0) * starField(p) * smoothstep(uHorizon + 0.01, uHorizon + 0.14, p.y) * 0.85;
+      c += aurora(p);
+
+      float env = 0.34 + 0.66 * smoothstep(0.08, 0.34, abs(p.x - 0.53));
+      float farTop  = uHorizon + 0.006 + 0.135 * pow(peaks(p.x, 5.0, 6.0), 2.0) * env;
+      float nearTop = uHorizon + 0.004 + 0.062 * pow(peaks(p.x, 11.0, 8.0), 2.2) * env;
+
+      float farFill = 1.0 - smoothstep(farTop - 0.0012, farTop + 0.0012, p.y);
+      float lit = smoothstep(-0.10, 0.10, peaks(p.x + 0.012, 5.0, 6.0) - peaks(p.x - 0.012, 5.0, 6.0));
+      float grain = vnoise(vec2(p.x * 150.0 + p.y * 90.0, p.y * 120.0));
+      float snowCap = smoothstep(0.050, 0.004, farTop - p.y + 0.022 * grain);
+      vec3 snowCol = mix(vec3(0.032, 0.058, 0.115), vec3(0.125, 0.200, 0.340), lit);
+      c = mix(c, mix(vec3(0.012, 0.022, 0.042), snowCol, snowCap), farFill);
+
+      float nearFill = 1.0 - smoothstep(nearTop - 0.0012, nearTop + 0.0012, p.y);
+      float lit2 = smoothstep(-0.10, 0.10, peaks(p.x + 0.010, 11.0, 8.0) - peaks(p.x - 0.010, 11.0, 8.0));
+      float cap2 = smoothstep(0.022, 0.002, nearTop - p.y + 0.012 * grain);
+      c = mix(c, mix(vec3(0.004, 0.009, 0.018), mix(vec3(0.012, 0.024, 0.048), vec3(0.045, 0.078, 0.140), lit2), cap2), nearFill);
+
+      if (p.y < uHorizon) {
+        c = mix(c, water(p), 1.0 - smoothstep(uHorizon - 0.002, uHorizon, p.y));
+      }
+
+      vec2 v = (p - 0.5) * vec2(uAspect, 1.0);
+      float vig = smoothstep(1.18, 0.20, length(v));
+      c *= mix(0.66, 1.0, vig);
+      c *= mix(0.80, 1.0, smoothstep(0.0, 0.46, p.x));
+
+      float g = hash21(p * uRes + fract(uTime) * 37.0);
+      c += (g - 0.5) * 0.006;
+
+      gl_FragColor = vec4(max(c, 0.0), 1.0);
+    }
+  `,
+  depthTest: false,
+  depthWrite: false,
+});
+
+const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), backdropMaterial);
+backdrop.frustumCulled = false;
+backdrop.renderOrder = -100;
+scene.add(backdrop);
+
+/* =====================================================================
+   SHARED STATE
+   ===================================================================== */
+const PROGRESS = { value: 0 };      // 0..1 growth of the spiral == tree reveal
+const TREE = { H: CONFIG.tree.height, R: CONFIG.tree.radius, TIERS: CONFIG.tree.tiers };
+const treeGroup = new THREE.Group();
+scene.add(treeGroup);
+
+/* =====================================================================
+   TREE — 25 000 silver particles, 12 drooping branch tiers
+   ===================================================================== */
+function treeRadius(h, angle, tier) {
+  const local = h * TREE.TIERS - tier;           // 0 at tier bottom → 1 at tier top
+  const flare = 0.64 + 0.36 * Math.pow(1 - local, 0.75);   // branch skirt: wide, then a notch
+  const tierScale = 1 + 0.055 * Math.sin(tier * 2.4 + 1.3) + 0.025 * Math.sin(tier * 5.1);
+  const ripple = 1 + 0.055 * Math.sin(angle * CONFIG.tree.branches + tier * 3.33) + 0.018 * Math.sin(angle * 3 - 0.6);
+  return (1 - h) * flare * tierScale * ripple;
+}
+
+function buildTree(count) {
+  const rnd = mulberry32(CONFIG.seed);
+  const pos = new Float32Array(count * 3);
+  const col = new Float32Array(count * 3);
+  const scatter = new Float32Array(count * 3);
+  const seed = new Float32Array(count);
+  const size = new Float32Array(count);
+  const bright = new Float32Array(count);
+  const threshold = new Float32Array(count);
+  const angleAttr = new Float32Array(count);
+  const outer = new Float32Array(count);
+
+  for (let i = 0; i < count; i++) {
+    let h = 1 - Math.pow(1 - rnd(), 0.48);
+    const isTip = rnd() < 0.14;
+    if (isTip) {
+      const t = Math.floor(rnd() * TREE.TIERS);
+      h = (t + 0.02 + rnd() * 0.06) / TREE.TIERS;
+    }
+    let angle = rnd() * TAU;
+    const tier = Math.min(TREE.TIERS - 1, Math.floor(h * TREE.TIERS));
+    const local = h * TREE.TIERS - tier;
+    if (isTip || rnd() < 0.38) {
+      const k = Math.floor(rnd() * CONFIG.tree.branches);
+      angle = (k / CONFIG.tree.branches) * TAU + tier * 0.37 + (rnd() - 0.5) * (isTip ? 0.52 : 0.36);
+    }
+
+    const shell = isTip || rnd() < 0.78;
+    const rf = isTip ? 0.97 + 0.03 * rnd() : shell ? 0.945 + 0.055 * rnd() : Math.pow(rnd(), 2.2) * 0.72;
+    const radius = treeRadius(h, angle, tier) * TREE.R * rf;
+
+    const droop = 0.085 * Math.pow(rf, 3) * (1 - local * 0.6);
+    const ragged = (rnd() - 0.5) * 0.036 + 0.014 * Math.sin(angle * CONFIG.tree.branches + tier * 3.33) * rf;
+    const y = h * TREE.H - droop + ragged;
+
+    pos[i * 3] = Math.cos(angle) * radius;
+    pos[i * 3 + 1] = y;
+    pos[i * 3 + 2] = Math.sin(angle) * radius;
+
+    const scatLen = 0.30 + rnd() * 0.95;
+    const scatAngle = angle + (rnd() - 0.5) * 0.8;
+    scatter[i * 3] = Math.cos(scatAngle) * scatLen;
+    scatter[i * 3 + 1] = (rnd() - 0.5) * 0.55 + 0.08;
+    scatter[i * 3 + 2] = Math.sin(scatAngle) * scatLen;
+
+    const tint = rnd();
+    let r, g, b;
+    if (tint < 0.16) { r = 0.52; g = 0.70; b = 1.00; }
+    else if (tint < 0.24) { r = 1.00; g = 0.90; b = 0.80; }
+    else { r = 0.80; g = 0.87; b = 1.00; }
+    col[i * 3] = r; col[i * 3 + 1] = g; col[i * 3 + 2] = b;
+
+    const tip = isTip;
+    const tierBoost = 0.30 + 1.15 * Math.pow(1 - local, 1.8);
+    bright[i] = (tip ? 0.80 + 0.24 * rnd() : shell ? 0.55 + 0.38 * rnd() : 0.045 + 0.075 * rnd()) * tierBoost * (tip ? 1.0 : 0.92);
+    size[i] = (tip ? 5.6 + rnd() * 2.2 : shell ? 4.4 + rnd() * 3.0 : 1.8 + rnd() * 1.6);
+    seed[i] = rnd() * TAU * 4;
+    threshold[i] = clamp01(h + (rnd() - 0.5) * 0.05);
+    angleAttr[i] = angle;
+    outer[i] = shell ? 1 : 0.5;
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('aScatter', new THREE.BufferAttribute(scatter, 3));
+  geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+  geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+  geo.setAttribute('aBright', new THREE.BufferAttribute(bright, 1));
+  geo.setAttribute('aThreshold', new THREE.BufferAttribute(threshold, 1));
+  geo.setAttribute('aAngle', new THREE.BufferAttribute(angleAttr, 1));
+  geo.setAttribute('aOuter', new THREE.BufferAttribute(outer, 1));
+
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: U.time,
+      uProgress: PROGRESS,
+      uPixelRatio: U.pixelRatio,
+      uViewScale: U.viewScale,
+      uAlpha: { value: 0.40 },
+      uCamDist: { value: CAM.distance },
+    },
+    vertexShader: /* glsl */`
+      uniform float uTime;
+      uniform float uProgress;
+      uniform float uPixelRatio;
+      uniform float uAlpha;
+      uniform float uCamDist;
+      uniform float uViewScale;
+      attribute vec3  aColor;
+      attribute vec3  aScatter;
+      attribute float aSeed;
+      attribute float aSize;
+      attribute float aBright;
+      attribute float aThreshold;
+      attribute float aAngle;
+      attribute float aOuter;
+      varying vec3  vColor;
+      varying float vAlpha;
+
+      void main(){
+        float q = smoothstep(aThreshold * 0.85, aThreshold * 0.85 + 0.15, uProgress);
+        float gather = 1.0 - pow(1.0 - q, 3.0);
+        vec3 p = position + aScatter * (1.0 - gather);
+
+        float breathe = 1.0 + 0.011 * sin(3.0 * aAngle - uTime * 0.7) * aOuter;
+        p.xz *= breathe;
+
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+
+        float wave = 0.5 + 0.5 * sin(aSeed + uTime * 1.3);
+        float spark = 0.2 + 0.8 * pow(wave, 6.0);
+        float tw = 0.44 + 0.56 * spark;
+        float dist = max(0.001, -mv.z);
+
+        float front = clamp((uCamDist - dist) * 0.60 + 0.5, 0.0, 1.0);
+        gl_PointSize = aSize * 1.24 * uPixelRatio * uViewScale * (2.25 / dist) * mix(0.72, 1.0, q) * mix(0.85, 1.08, front);
+        float baseFade = smoothstep(0.0, 0.055, p.y);
+        vAlpha = aBright * q * uAlpha * mix(0.86, 1.0, spark) * mix(0.32, 1.0, front) * baseFade;
+        vColor = aColor * mix(0.88, 1.28, spark);
+      }
+    `,
+    fragmentShader: /* glsl */`
+      varying vec3  vColor;
+      varying float vAlpha;
+      void main(){
+        vec2 c = gl_PointCoord - 0.5;
+        float d = length(c) * 2.0;
+        float a = exp(-d * d * 2.8) * smoothstep(1.0, 0.55, d) * vAlpha;
+        if (a < 0.004) discard;
+        gl_FragColor = vec4(vColor, a);
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthTest: false,
+    depthWrite: false,
+  });
+
+  const points = new THREE.Points(geo, mat);
+  points.frustumCulled = false;
+  points.renderOrder = 4;
+  return points;
+}
+
+const tree = buildTree(IS_MOBILE ? CONFIG.tree.mobileCount : CONFIG.tree.count);
+const treeMaterial = tree.material;
+treeGroup.add(tree);
+
+/* a soft volumetric halo built from the same cloud — makes the tree glow */
+const treeHaloMaterial = new THREE.ShaderMaterial({
+  uniforms: {
+    uTime: U.time,
+    uProgress: PROGRESS,
+    uPixelRatio: U.pixelRatio,
+    uViewScale: U.viewScale,
+    uAlpha: { value: 0.042 },
+    uCamDist: { value: CAM.distance },
+  },
+  vertexShader: /* glsl */`
+    uniform float uProgress, uPixelRatio, uAlpha, uCamDist, uViewScale;
+    attribute vec3 aScatter;
+    attribute float aThreshold, aSize, aBright;
+    varying float vAlpha;
+    void main(){
+      float q = smoothstep(aThreshold * 0.85, aThreshold * 0.85 + 0.15, uProgress);
+      float gather = 1.0 - pow(1.0 - q, 3.0);
+      vec3 p = position + aScatter * (1.0 - gather);
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      gl_Position = projectionMatrix * mv;
+      float dist = max(0.001, -mv.z);
+      float front = clamp((uCamDist - dist) * 0.6 + 0.5, 0.0, 1.0);
+      gl_PointSize = aSize * 3.1 * uPixelRatio * uViewScale * (2.25 / dist);
+      float heightFade = mix(0.30, 1.0, smoothstep(0.05, 0.55, position.y / ${TREE.H.toFixed(3)}));
+      vAlpha = q * uAlpha * aBright * mix(0.35, 1.0, front) * heightFade;
+    }
+  `,
+  fragmentShader: /* glsl */`
+    varying float vAlpha;
+    void main(){
+      vec2 c = gl_PointCoord - 0.5;
+      float d = length(c) * 2.0;
+      float a = exp(-d * d * 2.0) * smoothstep(1.0, 0.2, d) * vAlpha;
+      if (a < 0.002) discard;
+      gl_FragColor = vec4(vec3(0.55, 0.72, 1.0), a);
+    }
+  `,
+  transparent: true,
+  blending: THREE.AdditiveBlending,
+  depthTest: false,
+  depthWrite: false,
+});
+const treeHalo = new THREE.Points(tree.geometry, treeHaloMaterial);
+treeHalo.frustumCulled = false;
+treeHalo.renderOrder = 3;
+treeGroup.add(treeHalo);
+
+/* =====================================================================
+   SPIRAL BAND — five turns, thick and bright in front, thin behind
+   ===================================================================== */
+function spiralPoint(h, target = new THREE.Vector3()) {
+  const ang = TAU * CONFIG.tree.spiralTurns * h + CONFIG.tree.spiralPhase;
+  const r = (1 - h) * TREE.R * 1.09 + 0.02;
+  return target.set(Math.cos(ang) * r, h * TREE.H + 0.006, -Math.sin(ang) * r);
+}
+
+
+const SPIRAL_SAMPLES = 2600;
+const spiralGeo = new THREE.BufferGeometry();
+{
+  const pos = new Float32Array(SPIRAL_SAMPLES * 3);
+  const hs = new Float32Array(SPIRAL_SAMPLES);
+  const seeds = new Float32Array(SPIRAL_SAMPLES);
+  const pt = new THREE.Vector3();
+  const rnd = mulberry32(CONFIG.seed + 9);
+  for (let i = 0; i < SPIRAL_SAMPLES; i++) {
+    const h = i / (SPIRAL_SAMPLES - 1);
+    spiralPoint(h, pt);
+    pos[i * 3] = pt.x;
+    pos[i * 3 + 1] = pt.y;
+    pos[i * 3 + 2] = pt.z;
+    hs[i] = h;
+    seeds[i] = rnd() * TAU;
+  }
+  spiralGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  spiralGeo.setAttribute('aH', new THREE.BufferAttribute(hs, 1));
+  spiralGeo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
+}
+
+const spiralMaterial = new THREE.ShaderMaterial({
+  uniforms: {
+    uTime: U.time,
+    uProgress: PROGRESS,
+    uOpacity: { value: 1.0 },
+    uPixelRatio: U.pixelRatio,
+    uViewScale: U.viewScale,
+    uCamDist: { value: CAM.distance },
+  },
+  vertexShader: /* glsl */`
+    uniform float uProgress, uPixelRatio, uCamDist, uTime, uOpacity, uViewScale;
+    attribute float aH;
+    attribute float aSeed;
+    varying float vA;
+    varying float vF;
+    void main(){
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_Position = projectionMatrix * mv;
+      float dist = max(0.001, -mv.z);
+      float front = clamp((uCamDist - dist) * 0.85 + 0.5, 0.0, 1.0);
+      float visible = 1.0 - smoothstep(uProgress - 0.006, uProgress + 0.002, aH);
+      float ends = mix(0.45, 1.0, smoothstep(0.0, 0.06, aH)) * (1.0 - smoothstep(0.965, 1.0, aH));
+      float head = exp(-pow((uProgress - aH) / 0.012, 2.0)) * step(uProgress, 0.9999);
+      float tw = 0.85 + 0.15 * sin(aSeed + uTime * 2.2);
+      gl_PointSize = mix(2.4, 13.0, pow(front, 1.2)) * uPixelRatio * uViewScale * (2.3 / dist);
+      vA = (mix(0.03, 0.24, front) * visible * ends * tw + head * 0.55 * visible) * uOpacity;
+      vF = front;
+    }
+  `,
+  fragmentShader: /* glsl */`
+    uniform float uOpacity;
+    varying float vA;
+    varying float vF;
+    void main(){
+      vec2 c = gl_PointCoord - 0.5;
+      float d = length(c) * 2.0;
+      float a = exp(-d * d * 2.2) * smoothstep(1.0, 0.45, d) * vA;
+      if (a < 0.002) discard;
+      vec3 col = mix(vec3(0.18, 0.38, 0.95), vec3(0.86, 0.94, 1.0), vF);
+      gl_FragColor = vec4(col, min(a, 1.0));
+    }
+  `,
+  transparent: true,
+  blending: THREE.AdditiveBlending,
+  depthTest: false,
+  depthWrite: false,
+});
+
+const spiral = new THREE.Points(spiralGeo, spiralMaterial);
+spiral.frustumCulled = false;
+spiral.renderOrder = 5;
+treeGroup.add(spiral);
+
+/* real mirrored copy on the ice */
+const mirrorGroup = new THREE.Group();
+mirrorGroup.scale.y = -1;
+scene.add(mirrorGroup);
+
+function addMirror(source, alphaName, overrides) {
+  const m = source.material;
+  const vs = m.vertexShader.replace(/}\s*$/, `
+        gl_Position.x += sin(position.y * 70.0 + uTime * 1.6) * 0.0035 * gl_Position.w;
+        ${alphaName} *= exp(-position.y * 1.9);
+      }`);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { ...m.uniforms, ...overrides },
+    vertexShader: vs,
+    fragmentShader: m.fragmentShader,
+    transparent: true, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false,
+  });
+  const copy = new THREE.Points(source.geometry, mat);
+  copy.frustumCulled = false;
+  copy.renderOrder = 1;
+  mirrorGroup.add(copy);
+}
+addMirror(tree, 'vAlpha', { uAlpha: { value: 0.12 } });
+addMirror(spiral, 'vA', { uOpacity: { value: 0.20 } });
+
+/* =====================================================================
+   STAR — extrude geometry + eight-ray additive bloom
+   ===================================================================== */
+function buildStarMesh() {
+  const shape = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const a = Math.PI / 2 + (i * Math.PI) / 5;
+    const r = i % 2 ? 0.037 : 0.088;
+    if (i === 0) shape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    else shape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.015, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 2, curveSegments: 2,
+  });
+  geo.center();
+
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(CONFIG.colors.silver) },
+      uBright: { value: 1.0 },
+    },
+    vertexShader: /* glsl */`
+      varying vec3 vN;
+      varying vec3 vV;
+      void main(){
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vN = normalize(normalMatrix * normal);
+        vV = -mv.xyz;
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */`
+      uniform vec3 uColor;
+      uniform float uBright;
+      varying vec3 vN;
+      varying vec3 vV;
+      void main(){
+        vec3 n = normalize(vN);
+        vec3 v = normalize(vV);
+        float ndv = clamp(dot(n, v), 0.0, 1.0);
+        vec3 l1 = normalize(vec3(-0.45, 0.80, 0.60));
+        vec3 h1 = normalize(v + l1);
+        float spec = pow(clamp(dot(n, h1), 0.0, 1.0), 36.0);
+        float fres = pow(1.0 - ndv, 2.0);
+        vec3 col = uColor * (0.20 + 0.55 * ndv) + vec3(1.0) * spec * 0.65 + uColor * fres * 0.45;
+        gl_FragColor = vec4(col * uBright, 1.0);
+      }
+    `,
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = 8;
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+const starGroup = new THREE.Group();
+scene.add(starGroup);
+
+const starMesh = buildStarMesh();
+starGroup.add(starMesh);
+
+const starGlowMaterial = new THREE.ShaderMaterial({
+  uniforms: {
+    uTime: U.time,
+    uBurst: { value: 0 },
+    uOpacity: { value: 0 },
+  },
+  vertexShader: /* glsl */`
+    varying vec2 vUv;
+    void main(){
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */`
+    uniform float uTime, uBurst, uOpacity;
+    varying vec2 vUv;
+    void main(){
+      vec2 q = vUv - 0.5;
+      float r = length(q) * 2.0;
+      float ang = atan(q.y, q.x);
+      float rays = pow(abs(cos(4.0 * ang)), 26.0) * exp(-r * 3.8);
+      float core = exp(-r * r * 58.0);
+      float pulse = 0.86 + 0.14 * cos(uTime * 1.4);
+      float s = (rays * 0.80 + core * 1.05) * pulse * uBurst;
+      s *= 1.0 - smoothstep(0.72, 1.0, r);   // fade out before the quad edge
+      if (s < 0.003) discard;
+      gl_FragColor = vec4(vec3(0.78, 0.90, 1.0), s * uOpacity);
+    }
+  `,
+  transparent: true,
+  blending: THREE.AdditiveBlending,
+  depthTest: false,
+  depthWrite: false,
+});
+
+const starGlow = new THREE.Mesh(new THREE.PlaneGeometry(0.40, 0.40), starGlowMaterial);
+starGlow.renderOrder = 9;
+starGlow.frustumCulled = false;
+starGroup.add(starGlow);
+
+/* =====================================================================
+   ORNAMENTS — 28 pieces pinned to the tree surface
+   ===================================================================== */
+const ORNAMENT_SHADER = {
+  vertexShader: /* glsl */`
+    varying vec3 vN;
+    varying vec3 vViewPos;
+    void main(){
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      vViewPos = mv.xyz;
+      vN = normalMatrix * normal;
+      gl_Position = projectionMatrix * mv;
+    }
+  `,
+  fragmentShader: /* glsl */`
+    uniform vec3 uColor;
+    uniform float uOpacity;
+    varying vec3 vN;
+    varying vec3 vViewPos;
+    void main(){
+      vec3 n = normalize(vN);
+      vec3 v = normalize(-vViewPos);
+      float ndv = clamp(dot(n, v), 0.0, 1.0);
+      vec3 l = normalize(vec3(-0.45, 0.75, 0.55));
+      vec3 h = normalize(v + l);
+      float spec = pow(clamp(dot(n, h), 0.0, 1.0), 42.0);
+      float fres = pow(1.0 - ndv, 2.0);
+      vec3 col = uColor * (0.14 + 0.72 * ndv) + vec3(1.0) * spec * 0.45 + uColor * fres * 0.35;
+      gl_FragColor = vec4(col * 0.82, uOpacity);
+    }
+  `,
+};
+
+function baubleMaterial(hex) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(hex) },
+      uOpacity: { value: 0 },
+    },
+    vertexShader: ORNAMENT_SHADER.vertexShader,
+    fragmentShader: ORNAMENT_SHADER.fragmentShader,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+  });
+}
+
+function lineMaterial(hex) {
+  return new THREE.LineBasicMaterial({
+    color: new THREE.Color(hex),
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthTest: false,
+    depthWrite: false,
+  });
+}
+
+function bellGeometry() {
+  const pts = [];
+  const profile = [
+    [0.52, 0.00], [0.53, 0.035], [0.46, 0.14], [0.38, 0.30],
+    [0.30, 0.44], [0.23, 0.56], [0.16, 0.66], [0.09, 0.73], [0.00, 0.76],
+  ];
+  const rings = [0, 1, 3, 5, 7];
+  const N = 12;
+  for (const k of rings) {
+    const [r, y] = profile[k];
+    for (let i = 0; i < N; i++) {
+      const a1 = (i / N) * TAU, a2 = ((i + 1) / N) * TAU;
+      pts.push(Math.cos(a1) * r, y, Math.sin(a1) * r, Math.cos(a2) * r, y, Math.sin(a2) * r);
+    }
+  }
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * TAU;
+    for (let j = 0; j < profile.length - 1; j++) {
+      const [r1, y1] = profile[j], [r2, y2] = profile[j + 1];
+      if (r1 < 0.01 || r2 < 0.01) continue;
+      pts.push(Math.cos(a) * r1, y1, Math.sin(a) * r1, Math.cos(a) * r2, y2, Math.sin(a) * r2);
+    }
+  }
+  const HY = 0.90;
+  for (let i = 0; i < 16; i++) {
+    const a1 = (i / 16) * TAU, a2 = ((i + 1) / 16) * TAU;
+    pts.push(Math.cos(a1) * 0.075, HY + Math.sin(a1) * 0.075, 0, Math.cos(a2) * 0.075, HY + Math.sin(a2) * 0.075, 0);
+  }
+  pts.push(0, 0, 0, 0, -0.13, 0);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  return g;
+}
+
+function flakeGeometry() {
+  const pts = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * TAU;
+    const dx = Math.cos(a), dy = Math.sin(a);
+    pts.push(0, 0, 0, dx * 0.5, dy * 0.5, 0);
+    for (const f of [0.34, 0.62]) {
+      const bx = dx * f, by = dy * f;
+      for (const s of [-1, 1]) {
+        const ba = a + s * 0.95;
+        pts.push(bx, by, 0, bx + Math.cos(ba) * 0.2, by + Math.sin(ba) * 0.2, 0);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  return g;
+}
+
+const ornamentGlowTexture = (() => {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const g = cv.getContext('2d');
+  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grd.addColorStop(0.0, 'rgba(255,255,255,1)');
+  grd.addColorStop(0.22, 'rgba(255,255,255,0.6)');
+  grd.addColorStop(0.6, 'rgba(255,255,255,0.12)');
+  grd.addColorStop(1.0, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+})();
+
+const bellGeo = bellGeometry();
+const flakeGeo = flakeGeometry();
+const sphereGeo = new THREE.SphereGeometry(1, 16, 12);
+const clapperGeo = new THREE.SphereGeometry(0.16, 8, 6);
+
+const ornamentGroup = new THREE.Group();
+ornamentGroup.renderOrder = 6;
+treeGroup.add(ornamentGroup);
+
+const ornaments = [];
+{
+  const rnd = mulberry32(CONFIG.seed + 77);
+  const palette = [CONFIG.colors.red, CONFIG.colors.gold, CONFIG.colors.green, CONFIG.colors.white];
+  let balls = 0;
+  for (let i = 0; i < CONFIG.ornaments.count; i++) {
+    const CYCLE = ['bauble', 'flake', 'bauble', 'bell', 'bauble', 'flake', 'bauble'];
+    let type = CYCLE[i % CYCLE.length];
+    const h = 0.11 + 0.70 * ((i + 0.5) / CONFIG.ornaments.count) + (rnd() - 0.5) * 0.03;
+    const angle = i * 2.399963 + (rnd() - 0.5) * 0.3;
+    const tint = palette[balls % palette.length];
+    if (type === 'bauble') balls++;
+    const tier = Math.min(TREE.TIERS - 1, Math.floor(h * TREE.TIERS));
+    const rad = treeRadius(h, angle, tier) * TREE.R + 0.03;
+    const group = new THREE.Group();
+    group.position.set(Math.cos(angle) * rad, h * TREE.H - 0.05, Math.sin(angle) * rad);
+    let material;
+
+    if (type === 'bell') {
+      type = 'bell';
+      material = lineMaterial(CONFIG.colors.gold);
+      const bell = new THREE.LineSegments(bellGeo, material);
+      bell.scale.setScalar(0.085);
+      bell.position.y = -0.030;
+      group.add(bell);
+      const bell2 = bell.clone();
+      bell2.scale.setScalar(0.089);
+      group.add(bell2);
+      const clap = new THREE.Mesh(clapperGeo, baubleMaterial(CONFIG.colors.gold));
+      clap.scale.setScalar(0.070);
+      clap.position.y = -0.052;
+      group.add(clap);
+      group.userData.extraMaterial = clap.material;
+    } else if (type === 'flake') {
+      material = lineMaterial(CONFIG.colors.white);
+      const flake = new THREE.LineSegments(flakeGeo, material);
+      flake.scale.setScalar(0.105);
+      group.add(flake);
+      const flake2 = flake.clone();
+      flake2.scale.setScalar(0.098);
+      flake2.rotation.z = 0.025;
+      group.add(flake2);
+    } else {
+      material = baubleMaterial(tint);
+      const ball = new THREE.Mesh(sphereGeo, material);
+      ball.scale.setScalar(0.027 + rnd() * 0.008);
+      group.add(ball);
+    }
+
+    const glowMat = new THREE.SpriteMaterial({
+      map: ornamentGlowTexture,
+      color: new THREE.Color(type === 'bell' ? CONFIG.colors.gold : type === 'flake' ? CONFIG.colors.white : tint),
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const glow = new THREE.Sprite(glowMat);
+    glow.scale.setScalar(type === 'bauble' ? 0.062 : 0.09);
+    glow.renderOrder = 6;
+    group.add(glow);
+
+    ornaments.push({
+      group,
+      type,
+      material,
+      glow,
+      angle,
+      appear: TL.burst + i * 0.042,
+      seed: rnd() * TAU,
+    });
+    ornamentGroup.add(group);
+  }
+}
+
+/* =====================================================================
+   POINT SYSTEMS — snow, ripples, sparks, comet trail
+   ===================================================================== */
+const SOFT_POINTS_VERTEX = /* glsl */`
+  attribute float aSize;
+  attribute float aAlpha;
+  attribute vec3  aColor;
+  uniform float uPixelRatio;
+  uniform float uViewScale;
+  uniform float uOpacity;
+  varying float vAlpha;
+  varying vec3  vColor;
+  void main(){
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * mv;
+    float d = max(0.05, -mv.z);
+    gl_PointSize = min(72.0 * uViewScale, aSize * uPixelRatio * uViewScale * (2.35 / d));
+    vAlpha = aAlpha * uOpacity;
+    vColor = aColor;
+  }
+`;
+
+const SOFT_POINTS_FRAGMENT = /* glsl */`
+  varying float vAlpha;
+  varying vec3  vColor;
+  void main(){
+    vec2 c = gl_PointCoord - 0.5;
+    float d = length(c) * 2.0;
+    float a = exp(-d * d * 3.0) * smoothstep(1.0, 0.55, d) * vAlpha;
+    if (a < 0.003) discard;
+    gl_FragColor = vec4(vColor, a);
+  }
+`;
+
+function makeSoftPoints(count, opacity) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('aAlpha', new THREE.BufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('aColor', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uPixelRatio: U.pixelRatio, uViewScale: U.viewScale, uOpacity: { value: opacity } },
+    vertexShader: SOFT_POINTS_VERTEX,
+    fragmentShader: SOFT_POINTS_FRAGMENT,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const points = new THREE.Points(geo, mat);
+  points.frustumCulled = false;
+  return points;
+}
+
+/* ---------- pointer interaction ----------
+   An offset layered on top of each flake's deterministic path. It only runs from the
+   live loop (dt > 0), so renderAt() and video export stay exactly reproducible. */
+const pointer = { x: 0, y: 0, lastX: 0, lastY: 0, vx: 0, vy: 0, active: false, fresh: true };
+let pointerDt = 0;
+const nudgeVec = new THREE.Vector3();
+const TAN_HALF = Math.tan((CAM.fov / 2) * DEG);
+
+function trackPointer(e) {
+  const r = document.getElementById('gl').getBoundingClientRect();
+  const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  if (!inside) { releasePointer(); return; }
+  pointer.x = (e.clientX - r.left) / r.height;
+  pointer.y = 1 - (e.clientY - r.top) / r.height;
+  pointer.active = true;
+}
+function releasePointer() { pointer.active = false; pointer.fresh = true; }
+
+window.addEventListener('pointermove', trackPointer);
+window.addEventListener('pointerdown', trackPointer);
+window.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') releasePointer(); });
+window.addEventListener('pointercancel', releasePointer);
+window.addEventListener('blur', releasePointer);
+document.documentElement.addEventListener('pointerleave', releasePointer);
+
+function stepPointer(dt) {
+  if (pointer.fresh) { pointer.lastX = pointer.x; pointer.lastY = pointer.y; pointer.vx = pointer.vy = 0; }
+  if (pointer.active) pointer.fresh = false;
+  const rawX = (pointer.x - pointer.lastX) / Math.max(dt, 1e-3);
+  const rawY = (pointer.y - pointer.lastY) / Math.max(dt, 1e-3);
+  pointer.vx = clamp(lerp(pointer.vx, rawX, 0.35), -2.5, 2.5);
+  pointer.vy = clamp(lerp(pointer.vy, rawY, 0.35), -2.5, 2.5);
+  pointer.lastX = pointer.x;
+  pointer.lastY = pointer.y;
+}
+
+/* store holds [offsetX, offsetY, velocityX, velocityY] per flake */
+function nudge(store, i, x, y, z) {
+  if (pointerDt <= 0) return [x, y];
+  const k = i * 4, M = CONFIG.mouse;
+  let ox = store[k], oy = store[k + 1], vx = store[k + 2], vy = store[k + 3];
+  let ax = -ox * M.spring, ay = -oy * M.spring;
+  nudgeVec.set(x, y, z).project(camera);
+  if (pointer.active && nudgeVec.z < 1) {
+    const dx = (nudgeVec.x * 0.5 + 0.5) * ASPECT + ox - pointer.x;
+    const dy = nudgeVec.y * 0.5 + 0.5 + oy - pointer.y;
+    const d = Math.hypot(dx, dy);
+    if (d < M.radius) {
+      const fall = 1 - d / M.radius;
+      const inv = 1 / Math.max(d, 1e-4);
+      ax += dx * inv * M.push * fall + (pointer.vx - vx) * M.wind * fall;
+      ay += dy * inv * M.push * fall + (pointer.vy - vy) * M.wind * fall;
+    }
+  }
+  const damp = Math.exp(-M.damping * pointerDt);
+  vx = (vx + ax * pointerDt) * damp;
+  vy = (vy + ay * pointerDt) * damp;
+  ox += vx * pointerDt;
+  oy += vy * pointerDt;
+  store[k] = ox; store[k + 1] = oy; store[k + 2] = vx; store[k + 3] = vy;
+  const world = 2 * TAN_HALF * Math.max(0.6, CAM.distance - z);
+  return [x + ox * world, y + oy * world];
+}
+
+/* ---------- snow ---------- */
+const SNOW_COUNT = IS_MOBILE ? CONFIG.snow.mobileCount : CONFIG.snow.count;
+const snowX = new Float32Array(SNOW_COUNT);
+const snowZ = new Float32Array(SNOW_COUNT);
+const snowSeed = new Float32Array(SNOW_COUNT);
+
+const snowPush = new Float32Array(SNOW_COUNT * 4);
+const snow = makeSoftPoints(SNOW_COUNT, 1);
+snow.renderOrder = 12;
+scene.add(snow);
+{
+  const rnd = mulberry32(CONFIG.seed + 131);
+  const p = snow.geometry.attributes.position.array;
+  const s = snow.geometry.attributes.aSize.array;
+  const a = snow.geometry.attributes.aAlpha.array;
+  const c = snow.geometry.attributes.aColor.array;
+  for (let i = 0; i < SNOW_COUNT; i++) {
+    snowX[i] = (rnd() * 2 - 1) * 2.9;
+    snowZ[i] = lerp(-1.7, 1.9, rnd());
+    snowSeed[i] = rnd();
+    const depth = (snowZ[i] + 1.7) / 3.6;
+    s[i] = lerp(2.0, 6.2, Math.pow(depth, 1.3));
+    a[i] = lerp(0.55, 0.12, depth);
+    const warm = 0.9 + rnd() * 0.1;
+    c[i * 3] = 0.80 * warm; c[i * 3 + 1] = 0.88 * warm; c[i * 3 + 2] = 1.0;
+    p[i * 3] = snowX[i];
+    p[i * 3 + 1] = lerp(3.2, -0.08, snowSeed[i]);
+    p[i * 3 + 2] = snowZ[i];
+  }
+}
+
+function snowDrop(i, t) {
+  const fall = fract(snowSeed[i] + t * 0.03);
+  return {
+    x: snowX[i] + Math.sin(i * 1.7 + t * 0.18) * 0.16,
+    y: lerp(3.2, -0.08, fall),
+    z: snowZ[i] + Math.cos(i * 2.3 + t * 0.12) * 0.10,
+  };
+}
+
+/* ---------- large snowflakes ---------- */
+const FLAKE = CONFIG.flakes;
+const FLAKE_COUNT = IS_MOBILE ? FLAKE.mobileCount : FLAKE.count;
+
+const flakeTexture = (() => {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const g = cv.getContext('2d');
+  g.translate(64, 64);
+  g.strokeStyle = '#fff';
+  g.lineCap = 'round';
+  g.shadowColor = 'rgba(255,255,255,0.9)';
+  g.shadowBlur = 6;
+  for (let i = 0; i < 6; i++) {
+    g.save();
+    g.rotate((i * Math.PI) / 3);
+    g.lineWidth = 6;
+    g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -54); g.stroke();
+    g.lineWidth = 4.5;
+    for (const [y, len] of [[-22, 17], [-39, 12]]) {
+      g.beginPath();
+      g.moveTo(-len * 0.78, y - len * 0.62); g.lineTo(0, y); g.lineTo(len * 0.78, y - len * 0.62);
+      g.stroke();
+    }
+    g.restore();
+  }
+  return new THREE.CanvasTexture(cv);
+})();
+
+const flakeData = (() => {
+  const rnd = mulberry32(CONFIG.seed + 613);
+  const range = ([a, b], v) => lerp(a, b, v);
+  let orbiters = 0;
+  return Array.from({ length: FLAKE_COUNT }, (_, i) => {
+    const circles = Math.floor((i + 1) * FLAKE.orbitShare) > orbiters;
+    if (circles) orbiters++;
+    return {
+      circles,
+      /* low-discrepancy pairs: even coverage of the frame, no clumps or holes */
+      u: fract(0.5 + i * 0.7548776662 + (rnd() - 0.5) * 0.03) * 2 - 1,
+      /* how far above the frame it starts, in fall cycles; the circling ones start
+         lower so all of them have arrived before the orbit begins */
+      lag: fract(0.5 + i * 0.5698402910 + (rnd() - 0.5) * 0.03) * (circles ? 0.55 : 1),
+      z: lerp(-1.2, 1.35, rnd()),
+      fall: range(FLAKE.fall, rnd()),
+      gap: range(FLAKE.gap, rnd()),
+      orbit: range(FLAKE.orbitSpeed, rnd()),
+      sway: rnd() * TAU,
+      size: range(FLAKE.size, Math.pow(rnd(), 2.1)),  // many small, a few large
+      soft: i % 5 === 0 ? 1 : 0,                      // every fifth one is a soft puff
+      roll: rnd() * TAU,
+      rollSpeed: (rnd() < 0.5 ? -1 : 1) * (0.25 + rnd() * 0.75),
+    };
+  });
+})();
+
+const flakeGeometryAttr = new THREE.BufferGeometry();
+for (const [name, width] of [['position', 3], ['aSize', 1], ['aAlpha', 1], ['aRoll', 1], ['aSoft', 1]]) {
+  const attr = new THREE.BufferAttribute(new Float32Array(FLAKE_COUNT * width), width);
+  flakeGeometryAttr.setAttribute(name, attr.setUsage(THREE.DynamicDrawUsage));
+}
+flakeData.forEach((f, i) => {
+  flakeGeometryAttr.attributes.aSize.array[i] = f.size;
+  flakeGeometryAttr.attributes.aSoft.array[i] = f.soft;
+});
+
+const bigFlakes = new THREE.Points(flakeGeometryAttr, new THREE.ShaderMaterial({
+  uniforms: { uMap: { value: flakeTexture }, uPixelRatio: U.pixelRatio, uViewScale: U.viewScale, uCamDist: { value: CAM.distance } },
+  vertexShader: /* glsl */`
+    attribute float aSize, aAlpha, aRoll, aSoft;
+    uniform float uPixelRatio, uViewScale, uCamDist;
+    varying float vAlpha, vRoll, vSoft;
+    void main(){
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_Position = projectionMatrix * mv;
+      gl_PointSize = min(96.0 * uViewScale, aSize * uViewScale * (uCamDist / max(0.6, -mv.z))) * uPixelRatio;
+      vAlpha = aAlpha; vRoll = aRoll; vSoft = aSoft;
+    }
+  `,
+  fragmentShader: /* glsl */`
+    uniform sampler2D uMap;
+    varying float vAlpha, vRoll, vSoft;
+    void main(){
+      vec2 c = gl_PointCoord - 0.5;
+      float s = sin(vRoll), k = cos(vRoll);
+      vec2 r = mat2(k, -s, s, k) * c + 0.5;
+      float crystal = texture2D(uMap, r).a;
+      float d = length(c) * 2.0;
+      float puff = exp(-d * d * 5.0) * 0.52;
+      float a = mix(crystal, puff, vSoft) * smoothstep(1.0, 0.8, d) * vAlpha;
+      if (a < 0.004) discard;
+      gl_FragColor = vec4(0.84, 0.91, 1.0, a);
+    }
+  `,
+  transparent: true,
+  blending: THREE.AdditiveBlending,
+  depthTest: false,
+  depthWrite: false,
+}));
+bigFlakes.frustumCulled = false;
+bigFlakes.renderOrder = 13;
+scene.add(bigFlakes);
+
+/* pure function of t. Every flake falls through the camera frame at its own depth;
+   the circling ones then ease their radius and angle into an orbit round the tree */
+function flakeState(f, t) {
+  /* negative phase = still above the frame, so every flake enters from outside */
+  const travelled = (t + FLAKE.rush * (1 - Math.exp(-Math.max(0, t) / FLAKE.rushDecay))) * f.fall - f.lag;
+  const phase = travelled < 0 ? travelled : fract(travelled);
+  const dist = CAM.distance - f.z;
+  const halfW = Math.tan((CAM.fov / 2) * DEG) * ASPECT * dist * 1.05;
+  const top = CAM.height + Math.tan((CAM.pitch + CAM.fov / 2) * DEG) * dist + 0.16;
+  const bottom = CAM.height + Math.tan((CAM.pitch - CAM.fov / 2) * DEG) * dist - 0.16;
+  const fx = CAM.aimX * (dist / CAM.distance) + f.u * halfW + Math.sin(f.sway + t * 0.9) * 0.10;
+  const fz = f.z + Math.cos(f.sway * 1.7 + t * 0.7) * 0.08;
+  const w = f.circles ? smoothstep(FLAKE.orbit[0], FLAKE.orbit[1], t) : 0;
+
+  const ringY = lerp(3.0, -0.04, phase);
+  const around = (1 - clamp01(ringY / TREE.H)) * TREE.R * 1.1 + f.gap;
+  const radius = lerp(Math.hypot(fx, fz), around, w);
+  const angle = Math.atan2(fz, fx) - (f.circles ? spinAngle(t) * f.orbit : 0);  // same direction as the tree
+  const z = Math.sin(angle) * radius;
+
+  const near = clamp01((f.z + 1.2) / 2.55);
+  const front = smoothstep(-0.7, 0.45, z);
+  const landing = 1 - smoothstep(0.93, 1.0, phase) * clamp01(w * 4);  // circling flakes settle on the ice
+  return {
+    x: Math.cos(angle) * radius,
+    y: lerp(lerp(top, bottom, phase), ringY, w),
+    z,
+    alpha: landing * lerp(lerp(0.42, 0.70, near), lerp(0.20, 0.80, front), w),
+    roll: f.roll + t * f.rollSpeed,
+  };
+}
+
+const flakePush = new Float32Array(FLAKE_COUNT * 4);
+
+function updateFlakes(t) {
+  const a = bigFlakes.geometry.attributes;
+  for (let i = 0; i < FLAKE_COUNT; i++) {
+    const f = flakeState(flakeData[i], t);
+    const [x, y] = nudge(flakePush, i, f.x, f.y, f.z);
+    a.position.array[i * 3] = x;
+    a.position.array[i * 3 + 1] = y;
+    a.position.array[i * 3 + 2] = f.z;
+    a.aAlpha.array[i] = f.alpha;
+    a.aRoll.array[i] = f.roll;
+  }
+  a.position.needsUpdate = a.aAlpha.needsUpdate = a.aRoll.needsUpdate = true;
+}
+
+/* ---------- ground ripples ---------- */
+const RIPPLE_RINGS = CONFIG.ripples.rings;
+const RIPPLE_PER = CONFIG.ripples.perRing;
+const RIPPLE_COUNT = RIPPLE_RINGS * RIPPLE_PER;
+const ripple = makeSoftPoints(RIPPLE_COUNT, 1);
+ripple.renderOrder = 2;
+scene.add(ripple);
+{
+  const c = ripple.geometry.attributes.aColor.array;
+  const s = ripple.geometry.attributes.aSize.array;
+  for (let i = 0; i < RIPPLE_COUNT; i++) {
+    const ring = Math.floor(i / RIPPLE_PER);
+    const fade = 1 - ring / RIPPLE_RINGS;
+    c[i * 3] = 0.32; c[i * 3 + 1] = 0.62; c[i * 3 + 2] = 1.0;
+    s[i] = 3.0 + fade * 2.0;
+  }
+}
+
+function ripplePoint(ring, index, t) {
+  const phase = fract(t * 0.055 + ring / RIPPLE_RINGS);
+  const radius = 0.10 + phase * 1.62;
+  const a = (index / RIPPLE_PER) * TAU + ring * 0.21;
+  return {
+    x: Math.cos(a) * radius,
+    z: Math.sin(a) * radius * 0.88,
+    alpha: Math.pow(1 - phase, 2.2) * 0.85,
+  };
+}
+
+/* ---------- spark burst at the crown ---------- */
+const SPARK_COUNT = CONFIG.sparks;
+const sparkAngle = new Float32Array(SPARK_COUNT);
+const sparkSpeed = new Float32Array(SPARK_COUNT);
+const sparks = makeSoftPoints(SPARK_COUNT, 1);
+sparks.renderOrder = 11;
+scene.add(sparks);
+{
+  const rnd = mulberry32(CONFIG.seed + 401);
+  const c = sparks.geometry.attributes.aColor.array;
+  const s = sparks.geometry.attributes.aSize.array;
+  for (let i = 0; i < SPARK_COUNT; i++) {
+    sparkAngle[i] = (i / SPARK_COUNT) * TAU + (rnd() - 0.5) * 0.10;
+    sparkSpeed[i] = 0.38 + rnd() * 0.20;
+    c[i * 3] = 1.0; c[i * 3 + 1] = 0.90; c[i * 3 + 2] = 0.72;
+    s[i] = 3.4 + rnd() * 2.4;
+  }
+}
+
+function sparkPoint(i, age) {
+  const reach = 1 - Math.exp(-1.6 * age);
+  return {
+    x: Math.cos(sparkAngle[i]) * sparkSpeed[i] * reach,
+    y: Math.sin(sparkAngle[i]) * sparkSpeed[i] * reach - 0.14 * age * age,
+  };
+}
+
+/* ---------- comet trail during the flight ---------- */
+const TRAIL_COUNT = 460;
+const trail = makeSoftPoints(TRAIL_COUNT, 1);
+trail.renderOrder = 10;
+scene.add(trail);
+{
+  const c = trail.geometry.attributes.aColor.array;
+  const s = trail.geometry.attributes.aSize.array;
+  for (let i = 0; i < TRAIL_COUNT; i++) {
+    const f = 1 - i / TRAIL_COUNT;
+    c[i * 3] = 0.80; c[i * 3 + 1] = 0.90; c[i * 3 + 2] = 1.0;
+    s[i] = 1.6 + f * 5.0;
+  }
+}
+
+/* =====================================================================
+   TIMELINE — pure functions of t
+   ===================================================================== */
+function spinAngle(t) {
+  const a = CONFIG.spin.rampStart;
+  const b = CONFIG.spin.rampEnd;
+  const w = TAU / CONFIG.spin.period;
+  if (t <= a) return 0;
+  if (t < b) {
+    const u = (t - a) / (b - a);
+    return w * (b - a) * (u * u * u - 0.5 * u * u * u * u);
+  }
+  return w * (b - a) * 0.5 + w * (t - b);
+}
+
+function hermite(u, m0, m1) {
+  const u2 = u * u, u3 = u2 * u;
+  return m0 * (u3 - 2 * u2 + u) + (3 * u2 - 2 * u3) + m1 * (u3 - u2);
+}
+
+const FLIGHT_END_SLOPE = 1.5;
+
+function growthProgress(t) {
+  const a = TL.flight;
+  const b = TL.grow;
+  if (t <= a) return 0;
+  if (t >= b) return 1;
+  /* leave the foot at the same speed the flight arrives with */
+  const footR = TREE.R * 1.09 + 0.02;
+  const arrive = 3 * FLIGHT.end.distanceTo(FLIGHT.c2) * FLIGHT_END_SLOPE / (TL.flight - TL.intro);
+  const m0 = arrive / (footR * TAU * CONFIG.tree.spiralTurns) * (b - a);
+  return hermite((t - a) / (b - a), m0, 0);
+}
+
+const FLIGHT = {
+  start: new THREE.Vector3(0.03, 0.50, -2.70),
+  c1: new THREE.Vector3(-0.78, 0.62, -2.45),
+  c2: new THREE.Vector3(-1.05, 0.07, -0.80),
+  end: spiralPoint(0).clone(),
+};
+
+function flightPoint(u, target = new THREE.Vector3()) {
+  const s = FLIGHT.start, a = FLIGHT.c1, b = FLIGHT.c2, e = FLIGHT.end;
+  const v = 1 - u;
+  return target.set(
+    v * v * v * s.x + 3 * v * v * u * a.x + 3 * v * u * u * b.x + u * u * u * e.x,
+    v * v * v * s.y + 3 * v * v * u * a.y + 3 * v * u * u * b.y + u * u * u * e.y,
+    v * v * v * s.z + 3 * v * v * u * a.z + 3 * v * u * u * b.z + u * u * u * e.z
+  );
+}
+
+const STAR_TOP = new THREE.Vector3(0, TREE.H - 0.012, 0);
+const BURST_CENTER = STAR_TOP.clone();
+
+function starPath(t, target) {
+  if (t <= TL.intro) return target.copy(FLIGHT.start);
+  if (t < TL.flight) return flightPoint(hermite((t - TL.intro) / (TL.flight - TL.intro), 0, FLIGHT_END_SLOPE), target);
+  if (t < TL.grow) return spiralPoint(growthProgress(t), target);
+  return spiralPoint(1, target).lerp(STAR_TOP, smoothstep(TL.grow, TL.grow + 0.45, t));
+}
+
+/* =====================================================================
+   OVERLAY — greeting + source layer live on the canvas (so they record)
+   ===================================================================== */
+function makeGreetingTexture() {
+  const W = 2048, H = 512;
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d');
+  const text = CONFIG.greeting.text;
+  const maxW = W * 0.88;
+
+  let size = 300;
+  ctx.font = `400 ${size}px ${CONFIG.greeting.font}`;
+  const measured = ctx.measureText(text).width;
+  if (measured > maxW) size *= maxW / measured;
+  ctx.font = `400 ${size}px ${CONFIG.greeting.font}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  const cx = W / 2;
+  const cy = H * 0.53;
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(2,5,12,0.85)';
+  ctx.shadowBlur = 34;
+  ctx.fillStyle = 'rgba(2,5,12,0.55)';
+  ctx.fillText(text, cx, cy);
+  ctx.restore();
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.shadowColor = 'rgba(118,168,255,0.85)';
+  ctx.shadowBlur = 34;
+  ctx.fillStyle = 'rgba(120,162,255,0.20)';
+  ctx.fillText(text, cx, cy);
+  ctx.shadowBlur = 18;
+  ctx.fillStyle = 'rgba(176,205,255,0.36)';
+  ctx.fillText(text, cx, cy);
+  ctx.restore();
+
+  ctx.shadowColor = 'rgba(205,228,255,0.8)';
+  ctx.shadowBlur = 8;
+  ctx.fillStyle = 'rgba(232,242,255,0.92)';
+  ctx.fillText(text, cx, cy);
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = 'rgba(250,253,255,0.90)';
+  ctx.fillText(text, cx, cy);
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  tex.minFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  return tex;
+}
+
+function screenPlane(texture, fx, fy, fw, fh, order) {
+  const geo = new THREE.PlaneGeometry(fw * PLANE_W, fh * PLANE_H);
+  const mat = new THREE.MeshBasicMaterial({
+    map: texture,
+    transparent: true,
+    opacity: 0,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(fx * PLANE_W, fy * PLANE_H, -1);
+  mesh.renderOrder = order;
+  mesh.frustumCulled = false;
+  camera.add(mesh);
+  return mesh;
+}
+
+const greeting = screenPlane(makeGreetingTexture(), 0.033, -0.418, 0.31, 0.1378, 30);
+
+/* ---------- source layer ---------- */
+const TOKEN_RE = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)|\b(const|let|var|function|return|if|else|for|while|new|class|this|true|false|null|uniform|attribute|varying|void|float|vec2|vec3|vec4|gl_FragColor|gl_Position|gl_PointSize)\b|\b(\d+(?:\.\d+)?)\b/g;
+
+function wrapCode(src, max) {
+  const out = [];
+  String(src).split('\n').forEach((raw) => {
+    const line = raw.replace(/\t/g, '  ').replace(/\s+$/, '');
+    if (line.length <= max) { out.push(line); return; }
+    const indent = (line.match(/^\s*/) || [''])[0];
+    let rest = line;
+    while (rest.length > max) {
+      let cut = rest.lastIndexOf(' ', max);
+      if (cut < max * 0.55) cut = max;
+      out.push(rest.slice(0, cut));
+      rest = indent + '  ' + rest.slice(cut).replace(/^\s+/, '');
+    }
+    out.push(rest);
+  });
+  return out;
+}
+
+function buildCodeLines() {
+  const lines = [];
+  const push = (text, kind = 'code') => lines.push({ text, kind });
+  push('', 'blank');
+  push('SOURCE  ·  FUNCTIONS ACTUALLY RUNNING IN THIS FILE', 'header');
+  push('', 'blank');
+
+  const sections = [
+    ['GEOMETRY / TREE', [mulberry32, treeRadius, spiralPoint]],
+    ['TIMELINE / MOTION', [hermite, growthProgress, spinAngle, flightPoint]],
+    ['FIELD / PARTICLES', [snowDrop, ripplePoint, sparkPoint, twinkle]],
+    ['SHADER / SPIRAL BAND', [spiralMaterial.fragmentShader]],
+  ];
+
+  for (const [title, items] of sections) {
+    push('', 'blank');
+    push('/*  ' + title + '  */', 'sub');
+    for (const item of items) {
+      wrapCode(item.toString(), 64).forEach((l) => push(l));
+      push('', 'blank');
+    }
+  }
+  return lines.slice(0, 128);
+}
+
+let codeMesh = null;
+let codeTexture = null;
+let codeOn = false;
+let codeFade = 0;
+
+function ensureCodePanel() {
+  if (codeMesh) return;
+  const W = 1024, H = 4096, COUNT = 128, LH = H / COUNT;
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d');
+
+  ctx.fillStyle = 'rgba(4,9,18,0.55)';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(120,170,255,0.22)';
+  ctx.fillRect(30, 0, 1, H);
+  ctx.fillStyle = 'rgba(120,170,255,0.06)';
+  ctx.fillRect(0, 0, W, H);
+
+  const lines = buildCodeLines();
+  const font = '22px "SF Mono", ui-monospace, Menlo, Consolas, monospace';
+  ctx.font = font;
+  const charW = ctx.measureText('M').width || 13.2;
+
+  for (let i = 0; i < COUNT; i++) {
+    const item = lines[i];
+    if (!item || !item.text) continue;
+    const baseline = Math.round(i * LH + LH * 0.72);
+    if (item.kind === 'header' || item.kind === 'sub') {
+      ctx.font = '600 20px "SF Mono", ui-monospace, Menlo, Consolas, monospace';
+      ctx.fillStyle = item.kind === 'header' ? 'rgba(168,206,255,0.92)' : 'rgba(118,158,214,0.8)';
+      ctx.fillText(item.text, 74, baseline);
+      ctx.font = font;
+      continue;
+    }
+
+    ctx.font = '16px "SF Mono", ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillStyle = 'rgba(105,140,185,0.55)';
+    ctx.textAlign = 'right';
+    ctx.fillText(String(i + 1), 62, baseline);
+    ctx.textAlign = 'left';
+
+    ctx.font = font;
+    let x = 78;
+    let last = 0;
+    let m;
+    TOKEN_RE.lastIndex = 0;
+    const textLine = item.text;
+    while ((m = TOKEN_RE.exec(textLine))) {
+      if (m.index > last) {
+        const plain = textLine.slice(last, m.index);
+        ctx.fillStyle = 'rgba(206,222,244,0.78)';
+        ctx.fillText(plain, x, baseline);
+        x += plain.length * charW;
+      }
+      let color = 'rgba(206,222,244,0.78)';
+      if (m[1]) color = 'rgba(112,146,190,0.72)';
+      else if (m[2]) color = 'rgba(255,206,148,0.85)';
+      else if (m[3]) color = 'rgba(136,186,255,0.95)';
+      else if (m[4]) color = 'rgba(190,226,255,0.9)';
+      ctx.fillStyle = color;
+      ctx.fillText(m[0], x, baseline);
+      x += m[0].length * charW;
+      last = m.index + m[0].length;
+    }
+    if (last < textLine.length) {
+      ctx.fillStyle = 'rgba(206,222,244,0.78)';
+      ctx.fillText(textLine.slice(last), x, baseline);
+    }
+  }
+
+  codeTexture = new THREE.CanvasTexture(cv);
+  codeTexture.colorSpace = THREE.SRGBColorSpace;
+  codeTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  codeTexture.minFilter = THREE.LinearFilter;
+  codeTexture.magFilter = THREE.LinearFilter;
+  codeTexture.generateMipmaps = false;
+  codeTexture.wrapT = THREE.RepeatWrapping;
+
+  const fw = CONFIG.code.width;
+  const fh = CONFIG.code.height;
+  const texel = (fw * PLANE_W) / W;
+  codeTexture.repeat.set(1, (fh * PLANE_H) / (H * texel));
+
+  codeMesh = screenPlane(codeTexture, -0.5 + 0.022 + fw / 2, 0, fw, fh, 31);
+  codeMesh.visible = false;
+}
+
+function setCode(on) {
+  codeOn = on;
+  if (on) ensureCodePanel();
+  const btn = document.getElementById('btnSource');
+  if (btn) btn.classList.toggle('is-on', on);
+}
+
+/* =====================================================================
+   UPDATERS
+   ===================================================================== */
+const tmpVec = new THREE.Vector3();
+
+function updateStar(t) {
+  let scale, burst;
+
+  if (t < TL.intro) {
+    const tw = twinkle(2.1, t * 2.4);
+    scale = 0.66 * (0.94 + 0.10 * tw);
+    burst = 0.10 + 0.08 * tw;
+  } else if (t < TL.flight) {
+    scale = lerp(0.66, 0.72, easeOut((t - TL.intro) / (TL.flight - TL.intro)));
+    burst = 0.14;
+  } else if (t < TL.grow) {
+    scale = 0.60 + 0.08 * Math.sin(t * 2.2);
+    burst = 0.20;
+  } else {
+    const settle = smoothstep(TL.grow, TL.grow + 0.45, t);
+    const pop = Math.sin(clamp01((t - TL.grow) / 0.9) * Math.PI);
+    scale = 0.68 + 0.32 * settle + pop * 0.30;
+    burst = smoothstep(TL.grow, TL.grow + 0.42, t);
+  }
+
+  starPath(t, starGroup.position);
+  starGroup.scale.setScalar(scale);
+  starMesh.material.uniforms.uBright.value = 0.82 + burst * 0.24 + 0.05 * Math.sin(t * 2.1);
+  starGlowMaterial.uniforms.uBurst.value = burst;
+  starGlowMaterial.uniforms.uOpacity.value = 1;
+}
+
+function updateSparks(t) {
+  const age = t - TL.grow;
+  const p = sparks.geometry.attributes.position.array;
+  const a = sparks.geometry.attributes.aAlpha.array;
+  const alive = age >= 0 && age <= 1.5;
+  for (let i = 0; i < SPARK_COUNT; i++) {
+    if (!alive) { a[i] = 0; continue; }
+    const s = sparkPoint(i, age);
+    p[i * 3] = BURST_CENTER.x + s.x;
+    p[i * 3 + 1] = BURST_CENTER.y + s.y;
+    p[i * 3 + 2] = BURST_CENTER.z;
+    a[i] = Math.pow(1 - age / 1.5, 1.7) * smoothstep(0.0, 0.18, age);
+  }
+  sparks.geometry.attributes.position.needsUpdate = true;
+  sparks.geometry.attributes.aAlpha.needsUpdate = true;
+}
+
+function updateOrnaments(t) {
+  const spin = treeGroup.rotation.y;
+  for (let i = 0; i < ornaments.length; i++) {
+    const o = ornaments[i];
+    const fade = smoothstep(o.appear, o.appear + 0.55, t);
+    if (fade <= 0.001) { o.group.visible = false; continue; }
+    o.group.visible = true;
+
+    const facing = Math.sin(o.angle - spin);
+    const dim = 0.10 + 0.90 * smoothstep(-0.5, 0.55, facing);
+    const op = fade * dim;
+
+    if (o.material.uniforms) o.material.uniforms.uOpacity.value = op;
+    else o.material.opacity = op;
+    if (o.group.userData.extraMaterial) o.group.userData.extraMaterial.uniforms.uOpacity.value = op;
+    if (o.glow) o.glow.material.opacity = op * 0.26;
+
+    const s = 0.7 + 0.3 * fade;
+    o.group.scale.setScalar(s);
+  }
+}
+
+function updateSnow(t) {
+  const p = snow.geometry.attributes.position.array;
+  for (let i = 0; i < SNOW_COUNT; i++) {
+    const d = snowDrop(i, t);
+    const [x, y] = nudge(snowPush, i, d.x, d.y, d.z);
+    p[i * 3] = x;
+    p[i * 3 + 1] = y;
+    p[i * 3 + 2] = d.z;
+  }
+  snow.geometry.attributes.position.needsUpdate = true;
+}
+
+function updateRipples(t) {
+  const p = ripple.geometry.attributes.position.array;
+  const a = ripple.geometry.attributes.aAlpha.array;
+  const base = smoothstep(TL.flight - 0.4, TL.flight + 1.4, t);
+  for (let ring = 0; ring < RIPPLE_RINGS; ring++) {
+    for (let i = 0; i < RIPPLE_PER; i++) {
+      const idx = ring * RIPPLE_PER + i;
+      const rp = ripplePoint(ring, i, t);
+      p[idx * 3] = rp.x;
+      p[idx * 3 + 1] = 0.006;
+      p[idx * 3 + 2] = rp.z;
+      const back = 0.22 + 0.78 * smoothstep(-1.3, 0.1, rp.z);
+      a[idx] = rp.alpha * base * back;
+    }
+  }
+  ripple.geometry.attributes.position.needsUpdate = true;
+  ripple.geometry.attributes.aAlpha.needsUpdate = true;
+}
+
+function updateTrail(t) {
+  const p = trail.geometry.attributes.position.array;
+  const a = trail.geometry.attributes.aAlpha.array;
+  const end = TL.grow + 0.4;
+  trail.visible = t > TL.intro && t < end;
+  if (!trail.visible) return;
+  const fade = 1 - smoothstep(TL.grow, end, t);
+  for (let i = 0; i < TRAIL_COUNT; i++) {
+    const tt = t - i * 0.0011;
+    const pt = starPath(tt, tmpVec);
+    p[i * 3] = pt.x;
+    p[i * 3 + 1] = pt.y;
+    p[i * 3 + 2] = pt.z;
+    a[i] = tt > TL.intro ? Math.pow(1 - i / TRAIL_COUNT, 1.6) * 0.24 * fade : 0;
+  }
+  trail.geometry.attributes.position.needsUpdate = true;
+  trail.geometry.attributes.aAlpha.needsUpdate = true;
+}
+
+const BEAD_COUNT = 3;
+const beadPoints = makeSoftPoints(BEAD_COUNT, 1);
+beadPoints.renderOrder = 7;
+treeGroup.add(beadPoints);
+{
+  const c = beadPoints.geometry.attributes.aColor.array;
+  const s = beadPoints.geometry.attributes.aSize.array;
+  for (let i = 0; i < BEAD_COUNT; i++) {
+    c[i * 3] = 0.92; c[i * 3 + 1] = 0.97; c[i * 3 + 2] = 1.0;
+    s[i] = 9 + i * 2;
+  }
+}
+
+function updateBeads(t) {
+  const on = smoothstep(TL.reveal - 0.4, TL.reveal + 0.6, t);
+  const p = beadPoints.geometry.attributes.position.array;
+  const a = beadPoints.geometry.attributes.aAlpha.array;
+  for (let i = 0; i < BEAD_COUNT; i++) {
+    const h = fract(t * 0.042 + i / BEAD_COUNT);
+    spiralPoint(h, tmpVec);
+    p[i * 3] = tmpVec.x;
+    p[i * 3 + 1] = tmpVec.y;
+    p[i * 3 + 2] = tmpVec.z;
+    const pulse = 0.6 + 0.4 * twinkle(i * 2.3 + 1.0, t * 3.0);
+    a[i] = on * pulse;
+  }
+  beadPoints.geometry.attributes.position.needsUpdate = true;
+  beadPoints.geometry.attributes.aAlpha.needsUpdate = true;
+}
+
+function updateGreeting(t) {
+  const a = smoothstep(TL.reveal - 1.5, TL.reveal - 0.05, t);
+  greeting.material.opacity = a * (0.93 + 0.07 * Math.sin(t * 0.8));
+}
+
+function updateCode(t) {
+  if (!codeMesh) return;
+  codeMesh.visible = codeFade > 0.002;
+  codeMesh.material.opacity = codeFade;
+  if (codeFade > 0.002 && codeTexture) {
+    codeTexture.offset.y = 1 - codeTexture.repeat.y - ((t * CONFIG.code.scroll) % 1);
+  }
+}
+
+function render(t) {
+  U.time.value = t;
+  PROGRESS.value = growthProgress(t);
+  backdropMaterial.uniforms.uTreeGlow.value = smoothstep(TL.flight - 0.3, TL.grow, t);
+  treeGroup.rotation.y = spinAngle(t);
+  mirrorGroup.rotation.y = treeGroup.rotation.y;
+
+  updateStar(t);
+  updateSparks(t);
+  updateOrnaments(t);
+  updateSnow(t);
+  updateFlakes(t);
+  updateRipples(t);
+  updateTrail(t);
+  updateBeads(t);
+  updateGreeting(t);
+  updateCode(t);
+
+  composer.render();
+}
+
+/* =====================================================================
+   LAYOUT
+   ===================================================================== */
+function layout() {
+  if (exporting) return;
+  const rect = canvas.getBoundingClientRect();
+  const w = Math.max(1, Math.round(rect.width));
+  const h = Math.max(1, Math.round(rect.height));
+  renderer.setPixelRatio(BASE_DPR);
+  renderer.setSize(w, h, false);
+  composer.setPixelRatio(BASE_DPR);
+  composer.setSize(w, h);
+  U.pixelRatio.value = BASE_DPR;
+  U.viewScale.value = clamp(h / 900, 0.34, 1.3);
+  backdropMaterial.uniforms.uRes.value.set(w * BASE_DPR, h * BASE_DPR);
+
+  const ndc = new THREE.Vector3(0, 0.02, 0).project(camera);
+  backdropMaterial.uniforms.uTreeBase.value.set(ndc.x * 0.5 + 0.5, ndc.y * 0.5 + 0.5);
+}
+
+window.addEventListener('resize', layout);
+
+/* =====================================================================
+   CONTROLS
+   ===================================================================== */
+let clockT = 0;
+let playing = true;
+let lastNow = performance.now();
+let exporting = false;
+let exportStart = 0;
+let exportRecorder = null;
+
+const btnPause = document.getElementById('btnPause');
+const btnReplay = document.getElementById('btnReplay');
+const btnSource = document.getElementById('btnSource');
+const btnExport = document.getElementById('btnExport');
+const ui = document.getElementById('ui');
+const bootEl = document.getElementById('boot');
+const exportBar = document.getElementById('exportBar');
+const exportFill = document.getElementById('exportFill');
+const exportTime = document.getElementById('exportTime');
+
+function togglePause() {
+  if (exporting) return;
+  playing = !playing;
+  btnPause.textContent = playing ? 'PAUSE' : 'RESUME';
+  btnPause.classList.toggle('is-on', !playing);
+}
+
+function replay() {
+  if (exporting) return;
+  clockT = 0;
+  playing = true;
+  btnPause.textContent = 'PAUSE';
+  btnPause.classList.remove('is-on');
+}
+
+function toggleUI() {
+  ui.classList.toggle('is-hidden');
+}
+
+btnPause.addEventListener('click', togglePause);
+btnReplay.addEventListener('click', replay);
+btnSource.addEventListener('click', () => setCode(!codeOn));
+btnExport.addEventListener('click', startExport);
+
+window.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (e.code === 'Space') { e.preventDefault(); togglePause(); }
+  else if (k === 'r') replay();
+  else if (k === 'h') toggleUI();
+  else if (k === 'c') setCode(!codeOn);
+});
+
+/* =====================================================================
+   VIDEO EXPORT — MediaRecorder, 1920×1080, 60 fps, from t = 0
+   ===================================================================== */
+const MIMES = [
+  ['video/mp4;codecs=avc1.64002A', 'mp4'],
+  ['video/webm;codecs=vp9', 'webm'],
+  ['video/webm;codecs=vp8', 'webm'],
+  ['video/webm', 'webm'],
+];
+
+function pickMime() {
+  if (!window.MediaRecorder) return null;
+  for (const [mime, ext] of MIMES) {
+    if (MediaRecorder.isTypeSupported(mime)) return { mime, ext };
+  }
+  return null;
+}
+
+function updateExportUI(t) {
+  exportFill.style.width = (clamp01(t / CONFIG.duration) * 100).toFixed(1) + '%';
+  exportTime.textContent = '00:' + String(Math.floor(t)).padStart(2, '0') + ' / 00:' + String(CONFIG.duration).padStart(2, '0');
+}
+
+async function startExport() {
+  if (exporting) return;
+  if (!canvas.captureStream || !window.MediaRecorder) {
+    alert('当前浏览器不支持 canvas.captureStream / MediaRecorder，无法导出视频。');
+    return;
+  }
+  const picked = pickMime();
+  if (!picked) {
+    alert('当前浏览器没有可用的录制编码格式。');
+    return;
+  }
+
+  exporting = true;
+  playing = false;
+  document.body.classList.add('is-exporting');
+  exportBar.classList.add('is-on');
+  btnExport.disabled = true;
+  updateExportUI(0);
+
+  if (codeOn) ensureCodePanel();
+  codeFade = codeOn ? 1 : 0;
+
+  renderer.setPixelRatio(1);
+  composer.setPixelRatio(1);
+  renderer.setSize(1920, 1080, false);
+  composer.setSize(1920, 1080);
+  U.pixelRatio.value = 1;
+  U.viewScale.value = clamp(1080 / 900, 0.34, 1.3);
+  backdropMaterial.uniforms.uRes.value.set(1920, 1080);
+
+  clockT = 0;
+  render(0);
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+  const stream = canvas.captureStream(60);
+  const rec = new MediaRecorder(stream, { mimeType: picked.mime, videoBitsPerSecond: 22000000 });
+  const chunks = [];
+  let finished = false;
+
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    const blob = new Blob(chunks, { type: picked.mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'particle-christmas-tree' + (codeOn ? '-source' : '') + '.' + picked.ext;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    restoreAfterExport();
+  };
+
+  rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+  rec.onstop = finish;
+  rec.onerror = () => { alert('录制出错，导出的视频可能不完整。'); finish(); };
+
+  exportRecorder = rec;
+  exportStart = 0;
+  rec.onstart = () => { exportStart = performance.now(); };
+  rec.start(200);
+}
+
+function endRecording() {
+  if (!exportRecorder) return;
+  const rec = exportRecorder;
+  exportRecorder = null;
+  try { rec.stop(); } catch (e) { restoreAfterExport(); }
+}
+
+function restoreAfterExport() {
+  exporting = false;
+  document.body.classList.remove('is-exporting');
+  exportBar.classList.remove('is-on');
+  btnExport.disabled = false;
+
+  const rect = canvas.getBoundingClientRect();
+  renderer.setPixelRatio(BASE_DPR);
+  composer.setPixelRatio(BASE_DPR);
+  renderer.setSize(Math.max(1, Math.round(rect.width)), Math.max(1, Math.round(rect.height)), false);
+  composer.setSize(Math.max(1, Math.round(rect.width)), Math.max(1, Math.round(rect.height)));
+  U.pixelRatio.value = BASE_DPR;
+  U.viewScale.value = clamp(rect.height / 900, 0.34, 1.3);
+  backdropMaterial.uniforms.uRes.value.set(rect.width * BASE_DPR, rect.height * BASE_DPR);
+
+  clockT = CONFIG.duration;
+  playing = true;
+}
+
+/* =====================================================================
+   LOOP + BOOT
+   ===================================================================== */
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
+  lastNow = now;
+
+  if (exporting) {
+    if (!exportStart) { render(0); return; }
+    const t = Math.min(CONFIG.duration, (performance.now() - exportStart) / 1000);
+    clockT = t;
+    updateExportUI(t);
+    render(t);
+    if (t >= CONFIG.duration) endRecording();
+    return;
+  }
+
+  if (playing) clockT += dt;
+
+  const target = codeOn ? 1 : 0;
+  codeFade += (target - codeFade) * Math.min(1, dt * 9);
+  if (codeOn && codeFade > 0.98) codeFade = 1;
+  if (!codeOn && codeFade < 0.02) codeFade = 0;
+
+  pointerDt = dt;
+  if (dt > 0) stepPointer(dt);
+  render(clockT);
+  pointerDt = 0;
+}
+
+let resolveReady;
+const ready = new Promise((r) => { resolveReady = r; });
+
+const params = new URLSearchParams(location.search);
+if (params.has('t')) {
+  const t = parseFloat(params.get('t'));
+  if (!Number.isNaN(t)) { clockT = Math.max(0, t); playing = false; }
+}
+
+async function boot() {
+  layout();
+  render(clockT);
+
+  try {
+    await Promise.race([
+      document.fonts.load('400 120px "Great Vibes"').then(() => document.fonts.ready),
+      new Promise((r) => setTimeout(r, 2600)),
+    ]);
+  } catch (e) { /* fallback font is part of the spec */ }
+
+  const fresh = makeGreetingTexture();
+  if (greeting.material.map) greeting.material.map.dispose();
+  greeting.material.map = fresh;
+  greeting.material.needsUpdate = true;
+  render(clockT);
+
+  bootEl.classList.add('is-done');
+  resolveReady(true);
+  requestAnimationFrame((now) => { lastNow = now; frame(now); });
+}
+
+window.__tree = {
+  config: CONFIG,
+  ready,
+  renderAt(t) { playing = false; clockT = t; render(t); },
+  setCode,
+  get time() { return clockT; },
+};
+
+boot();
+
+</script>
+</body>
+</html>
