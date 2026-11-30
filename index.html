@@ -474,6 +474,49 @@ for (const m of bloomPass.separableBlurMaterials) {
   m.defines.KERNEL_RADIUS = radius;
   m.uniforms.gaussianCoefficients.value =
     Array.from({ length: radius }, (_, i) => 0.39894 * Math.exp(-0.5 * i * i / (sigma * sigma)) / sigma);
+  /* Two neighbouring samples can be read at once by letting the GPU blend between them.
+     That is exact when source and result have the same size: every vertical pass, and
+     the first horizontal one. The shrinking passes keep reading every sample. */
+  const weights = m.uniforms.gaussianCoefficients.value;
+  const offsets = [], sums = [];
+  for (let i = 1; i < radius; i += 2) {
+    const a = weights[i], b = i + 1 < radius ? weights[i + 1] : 0;
+    sums.push(a + b);
+    offsets.push((i * a + (i + 1) * b) / (a + b));
+  }
+  m.defines.PAIRS = sums.length;
+  m.uniforms.pairOffset = { value: offsets };
+  m.uniforms.pairWeight = { value: sums };
+  m.uniforms.sameSize = { value: m === bloomPass.separableBlurMaterials[0] ? 1 : 0 };
+  m.fragmentShader = /* glsl */`
+    varying vec2 vUv;
+    uniform sampler2D colorTexture;
+    uniform vec2 invSize;
+    uniform vec2 direction;
+    uniform float gaussianCoefficients[KERNEL_RADIUS];
+    uniform float pairOffset[PAIRS];
+    uniform float pairWeight[PAIRS];
+    uniform float sameSize;
+    void main(){
+      float weightSum = gaussianCoefficients[0];
+      vec3 sum = texture2D(colorTexture, vUv).rgb * weightSum;
+      vec2 texel = direction * invSize;
+      if (direction.y > 0.5 || sameSize > 0.5) {
+        for (int i = 0; i < PAIRS; i++) {
+          vec2 o = texel * pairOffset[i];
+          sum += (texture2D(colorTexture, vUv + o).rgb + texture2D(colorTexture, vUv - o).rgb) * pairWeight[i];
+          weightSum += 2.0 * pairWeight[i];
+        }
+      } else {
+        for (int i = 1; i < KERNEL_RADIUS; i++) {
+          vec2 o = texel * float(i);
+          sum += (texture2D(colorTexture, vUv + o).rgb + texture2D(colorTexture, vUv - o).rgb) * gaussianCoefficients[i];
+          weightSum += 2.0 * gaussianCoefficients[i];
+        }
+      }
+      gl_FragColor = vec4(sum / weightSum, 1.0);
+    }
+  `;
   m.needsUpdate = true;
 }
 composer.addPass(new OutputPass());
@@ -625,8 +668,8 @@ const backdropMaterial = new THREE.ShaderMaterial({
       return c;
     }
 
-    void main(){
-      vec2 p = vUv;
+    /* sky, stars, aurora and the two ridges */
+    vec3 above(vec2 p){
       float sy = clamp((p.y - uHorizon) / uSkySpan, 0.0, 1.0);
 
       vec3 c = mix(vec3(0.0048, 0.0110, 0.0250), vec3(0.0007, 0.0015, 0.0042), pow(sy, 0.5));
@@ -635,25 +678,35 @@ const backdropMaterial = new THREE.ShaderMaterial({
       c += vec3(0.62, 0.76, 1.0) * starField(p + vec2(uPan, -uLift)) * smoothstep(uHorizon + 0.01, uHorizon + 0.14, p.y) * 0.85;
       c += aurora(p);
 
-      float mx = (p.x - 0.5 + uPan) * uWide + 0.5;
-      float env = 0.34 + 0.66 * smoothstep(0.08, 0.34, abs(p.x - 0.53));
-      float farTop  = uHorizon + 0.006 + 0.135 * pow(peaks(mx, 5.0, 6.0), 2.0) * env;
-      float nearTop = uHorizon + 0.004 + 0.062 * pow(peaks(mx, 11.0, 8.0), 2.2) * env;
+      if (p.y < uHorizon + 0.145) {      // no peak reaches higher than this
+        float mx = (p.x - 0.5 + uPan) * uWide + 0.5;
+        float env = 0.34 + 0.66 * smoothstep(0.08, 0.34, abs(p.x - 0.53));
+        float farTop  = uHorizon + 0.006 + 0.135 * pow(peaks(mx, 5.0, 6.0), 2.0) * env;
+        float nearTop = uHorizon + 0.004 + 0.062 * pow(peaks(mx, 11.0, 8.0), 2.2) * env;
 
-      float farFill = 1.0 - smoothstep(farTop - 0.0012, farTop + 0.0012, p.y);
-      float lit = smoothstep(-0.10, 0.10, peaks(mx + 0.012, 5.0, 6.0) - peaks(mx - 0.012, 5.0, 6.0));
-      float grain = vnoise(vec2((p.x + uPan) * 150.0 + p.y * 90.0, (p.y - uLift) * 120.0));
-      float snowCap = smoothstep(0.050, 0.004, farTop - p.y + 0.022 * grain);
-      vec3 snowCol = mix(vec3(0.032, 0.058, 0.115), vec3(0.125, 0.200, 0.340), lit);
-      c = mix(c, mix(vec3(0.012, 0.022, 0.042), snowCol, snowCap), farFill);
+        float farFill = 1.0 - smoothstep(farTop - 0.0012, farTop + 0.0012, p.y);
+        float lit = smoothstep(-0.10, 0.10, peaks(mx + 0.012, 5.0, 6.0) - peaks(mx - 0.012, 5.0, 6.0));
+        float grain = vnoise(vec2((p.x + uPan) * 150.0 + p.y * 90.0, (p.y - uLift) * 120.0));
+        float snowCap = smoothstep(0.050, 0.004, farTop - p.y + 0.022 * grain);
+        vec3 snowCol = mix(vec3(0.032, 0.058, 0.115), vec3(0.125, 0.200, 0.340), lit);
+        c = mix(c, mix(vec3(0.012, 0.022, 0.042), snowCol, snowCap), farFill);
 
-      float nearFill = 1.0 - smoothstep(nearTop - 0.0012, nearTop + 0.0012, p.y);
-      float lit2 = smoothstep(-0.10, 0.10, peaks(mx + 0.010, 11.0, 8.0) - peaks(mx - 0.010, 11.0, 8.0));
-      float cap2 = smoothstep(0.022, 0.002, nearTop - p.y + 0.012 * grain);
-      c = mix(c, mix(vec3(0.004, 0.009, 0.018), mix(vec3(0.012, 0.024, 0.048), vec3(0.045, 0.078, 0.140), lit2), cap2), nearFill);
+        float nearFill = 1.0 - smoothstep(nearTop - 0.0012, nearTop + 0.0012, p.y);
+        float lit2 = smoothstep(-0.10, 0.10, peaks(mx + 0.010, 11.0, 8.0) - peaks(mx - 0.010, 11.0, 8.0));
+        float cap2 = smoothstep(0.022, 0.002, nearTop - p.y + 0.012 * grain);
+        c = mix(c, mix(vec3(0.004, 0.009, 0.018), mix(vec3(0.012, 0.024, 0.048), vec3(0.045, 0.078, 0.140), lit2), cap2), nearFill);
+      }
+      return c;
+    }
 
-      if (p.y < uHorizon) {
-        c = mix(c, water(p), 1.0 - smoothstep(uHorizon - 0.002, uHorizon, p.y));
+    void main(){
+      vec2 p = vUv;
+      vec3 c;
+      if (p.y < uHorizon - 0.002) {
+        c = water(p);                    // nothing of the sky shows through down here
+      } else {
+        c = above(p);
+        if (p.y < uHorizon) c = mix(c, water(p), 1.0 - smoothstep(uHorizon - 0.002, uHorizon, p.y));
       }
 
       vec2 v = (p - 0.5) * vec2(uAspect, 1.0);
@@ -661,17 +714,51 @@ const backdropMaterial = new THREE.ShaderMaterial({
       c *= mix(0.66, 1.0, vig);
       c *= mix(0.80, 1.0, smoothstep(0.0, 0.46, p.x));
 
-      float g = hash21(p * uRes + fract(uTime) * 37.0);
-      c += (g - 0.5) * 0.006;
-
-      gl_FragColor = vec4(max(c, 0.0), 1.0);
+      gl_FragColor = vec4(c, 1.0);       // the film grain is added when it is put on screen
     }
   `,
   depthTest: false,
   depthWrite: false,
 });
 
-const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), backdropMaterial);
+/* The backdrop is by far the costliest shader, and it only drifts slowly once the camera
+   is still. So it is drawn into a texture: all of it whenever the view changes, otherwise
+   one third per frame. Putting that texture on screen, with the film grain, costs little. */
+const bake = {
+  target: new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }),
+  scene: new THREE.Scene(),
+  key: '',
+  strip: 0,
+};
+{
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), backdropMaterial);
+  quad.frustumCulled = false;
+  bake.scene.add(quad);
+}
+const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+  uniforms: { tBaked: { value: bake.target.texture }, uTime: U.time, uRes: backdropMaterial.uniforms.uRes },
+  vertexShader: backdropMaterial.vertexShader,
+  fragmentShader: /* glsl */`
+    precision highp float;
+    varying vec2 vUv;
+    uniform sampler2D tBaked;
+    uniform float uTime;
+    uniform vec2 uRes;
+    float hash21(vec2 p){
+      p = fract(p * vec2(123.34, 456.21));
+      p += dot(p, p + 45.32);
+      return fract(p.x * p.y);
+    }
+    void main(){
+      vec3 c = texture2D(tBaked, vUv).rgb;
+      float g = hash21(vUv * uRes + fract(uTime) * 37.0);
+      c += (g - 0.5) * 0.006;
+      gl_FragColor = vec4(max(c, 0.0), 1.0);
+    }
+  `,
+  depthTest: false,
+  depthWrite: false,
+}));
 backdrop.frustumCulled = false;
 backdrop.renderOrder = -100;
 scene.add(backdrop);
@@ -1550,7 +1637,9 @@ const flakeTexture = (() => {
     }
     g.restore();
   }
-  return new THREE.CanvasTexture(cv);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.anisotropy = 4;                                // stays crisp when a flake is seen at a slant
+  return tex;
 })();
 
 const flakeData = (() => {
@@ -1589,28 +1678,56 @@ flakeData.forEach((f, i) => {
   flakeGeometryAttr.attributes.aSize.array[i] = f.size;
   flakeGeometryAttr.attributes.aSoft.array[i] = f.soft;
 });
+/* every crystal is a flat plate with its own heading and lean, tumbling as it falls:
+   [heading, turning speed, lean, flutter phase] */
+{
+  const rnd = mulberry32(CONFIG.seed + 677);
+  const tumble = new Float32Array(FLAKE_COUNT * 4);
+  for (let i = 0; i < FLAKE_COUNT; i++) {
+    tumble.set([rnd() * TAU, (rnd() < 0.5 ? -1 : 1) * (0.35 + rnd() * 0.85), (rnd() * 2 - 1) * 0.9, rnd() * TAU], i * 4);
+  }
+  flakeGeometryAttr.setAttribute('aTumble', new THREE.BufferAttribute(tumble, 4));
+}
 
 const bigFlakes = new THREE.Points(flakeGeometryAttr, new THREE.ShaderMaterial({
-  uniforms: { uMap: { value: flakeTexture }, uPixelRatio: U.pixelRatio, uViewScale: U.viewScale, uCamDist: { value: CAM.distance } },
+  uniforms: { uMap: { value: flakeTexture }, uTime: U.time, uPixelRatio: U.pixelRatio, uViewScale: U.viewScale, uCamDist: { value: CAM.distance } },
   vertexShader: /* glsl */`
     attribute float aSize, aAlpha, aRoll, aSoft;
-    uniform float uPixelRatio, uViewScale, uCamDist;
-    varying float vAlpha, vRoll, vSoft;
+    attribute vec4  aTumble;
+    uniform float uTime, uPixelRatio, uViewScale, uCamDist;
+    varying float vAlpha, vRoll, vSoft, vFlat;
+    varying vec2  vLean;
     void main(){
       vec4 mv = modelViewMatrix * vec4(position, 1.0);
       gl_Position = projectionMatrix * mv;
-      gl_PointSize = min(96.0 * uViewScale, aSize * uViewScale * (uCamDist / max(0.6, -mv.z))) * uPixelRatio;
-      vAlpha = aAlpha; vRoll = aRoll; vSoft = aSoft;
+      /* which way the plate faces, in the world, then as the camera sees it */
+      float heading = aTumble.x + uTime * aTumble.y;
+      float lean = aTumble.z + 0.6 * sin(uTime * (0.5 + abs(aTumble.y)) + aTumble.w);
+      vec3 normal = mat3(modelViewMatrix) * vec3(sin(heading) * cos(lean), sin(lean), cos(heading) * cos(lean));
+      vec3 sight = normalize(-mv.xyz);
+      float facing = abs(dot(normal, sight));
+      vec2 across = (normal - dot(normal, sight) * sight).xy;
+      vLean = length(across) > 0.0001 ? normalize(vec2(across.x, -across.y)) : vec2(1.0, 0.0);
+      float crystal = 1.0 - aSoft;                       // soft puffs stay round
+      float size = min(96.0 * uViewScale, aSize * (1.0 + 0.14 * crystal) * uViewScale * (uCamDist / max(0.6, -mv.z)));
+      /* never a bare line, and the tiny ones keep more body so they do not turn into dashes */
+      vFlat = mix(mix(0.55, 0.18, smoothstep(7.0, 26.0, size / uViewScale)), 1.0, facing);
+      gl_PointSize = size * uPixelRatio;
+      vAlpha = aAlpha * mix(1.0, 0.62 + 0.45 * facing, crystal);   // catches more light face on
+      vRoll = aRoll; vSoft = aSoft;
     }
   `,
   fragmentShader: /* glsl */`
     uniform sampler2D uMap;
-    varying float vAlpha, vRoll, vSoft;
+    varying float vAlpha, vRoll, vSoft, vFlat;
+    varying vec2  vLean;
     void main(){
       vec2 c = gl_PointCoord - 0.5;
+      /* undo the foreshortening along the lean, then the spin, to find the spot on the plate */
+      vec2 q = c + vLean * dot(c, vLean) * (1.0 / vFlat - 1.0);
       float s = sin(vRoll), k = cos(vRoll);
-      vec2 r = mat2(k, -s, s, k) * c + 0.5;
-      float crystal = texture2D(uMap, r).a;
+      vec2 r = mat2(k, -s, s, k) * q + 0.5;
+      float crystal = texture2D(uMap, r).a * step(length(q), 0.5);
       float d = length(c) * 2.0;
       float puff = exp(-d * d * 5.0) * 0.52;
       float a = mix(crystal, puff, vSoft) * smoothstep(1.0, 0.8, d) * vAlpha;
@@ -2733,6 +2850,27 @@ function applyCamera(t) {
   u.uTreeBase.value.set(footVec.x * 0.5 + 0.5, footVec.y * 0.5 + 0.5);
 }
 
+function bakeBackdrop() {
+  const { target } = bake;
+  const w = composer.readBuffer.width, h = composer.readBuffer.height;
+  if (target.width !== w || target.height !== h) { target.setSize(w, h); bake.key = ''; }
+  const u = backdropMaterial.uniforms;
+  const key = [u.uHorizon, u.uPan, u.uLift, u.uHigh, u.uSkySpan, u.uTreeGlow, u.uAspect, u.uWide, u.uGlowX]
+    .map((x) => x.value).concat(u.uTreeBase.value.x, u.uTreeBase.value.y, w, h).join();
+  /* outside the live loop (stills, export) every frame is drawn whole, so it can be reproduced */
+  const whole = pointerDt <= 0 || key !== bake.key;
+  bake.key = key;
+  target.scissorTest = !whole;
+  if (!whole) {
+    bake.strip = (bake.strip + 1) % 3;
+    const low = Math.floor((h * bake.strip) / 3);
+    target.scissor.set(0, low, w, Math.floor((h * (bake.strip + 1)) / 3) - low);
+  }
+  renderer.setRenderTarget(target);
+  renderer.render(bake.scene, camera);
+  renderer.setRenderTarget(null);
+}
+
 function render(t) {
   applyCamera(t);
   U.time.value = t;
@@ -2756,6 +2894,7 @@ function render(t) {
   updateFireworks(t);
   updateFinale(t);
 
+  bakeBackdrop();
   composer.render();
 }
 
@@ -3678,8 +3817,24 @@ function watchFrameRate(ms) {
   }
 }
 
+/* fast screens would draw twice as often for no visible gain; a still picture (start
+   screen, pause) only needs the odd redraw unless the pointer is stirring the snow */
+const PACE = { full: 1000 / 60, rest: 1000 / 12, next: 0, touched: 0 };
+for (const type of ['pointermove', 'pointerdown', 'pointerup', 'keydown', 'click', 'resize']) {
+  window.addEventListener(type, () => { PACE.touched = performance.now(); }, true);
+}
+function frameDue(now) {
+  if (exporting) return true;
+  const resting = !playing && now - PACE.touched > 2500 && codeFade === (codeOn ? 1 : 0);
+  const gap = resting ? PACE.rest : PACE.full;
+  if (now < PACE.next - 3 && PACE.next - now <= gap) return false;
+  PACE.next = Math.min(Math.max(PACE.next + gap, now), now + gap);   // never drifts ahead or far behind
+  return true;
+}
+
 function frame(now) {
   requestAnimationFrame(frame);
+  if (!frameDue(now)) return;
   if (!exporting) watchFrameRate(now - lastNow);
   const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
   lastNow = now;
