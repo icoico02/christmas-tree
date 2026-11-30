@@ -355,6 +355,20 @@ const CONFIG = {
 
   spin: { period: 34, rampStart: 7.0, rampEnd: 9.5 },
 
+  /* opening camera move: high and wide, circling the tree, down to the home view as it lights */
+  opening: {
+    orbit: 75,                // degrees travelled around the tree
+    ease: 1.6,                // 1 = steady orbit; higher slows more before landing
+    descend: [1.5, 7.8],      // seconds: start coming down -> settled
+    elevation: 23,            // starting height, as degrees above the foot of the tree
+    zoom: [1.8, 1.55],        // starting distance, times normal (wide screen, tall screen)
+    treeFoot: [0.34, 0.40],   // starting height of the tree foot in the frame (wide, tall)
+    snowSpread: 1.9,          // how much wider the snow lies while seen from far off
+  },
+
+  /* golden dust lying in rings on the ice, turning slowly round the tree */
+  dust: { count: 30000, mobileCount: 15000, inner: 0.92, outer: 6.2, ringGap: 0.23, period: 85 },
+
   camera: { fov: 38, height: 0.40, distance: 4.13, pitch: 5.6, aimX: -0.17,
     fitHalfWidth: 0.98 },   // narrow screens widen the lens until this much of the scene fits sideways
 
@@ -484,6 +498,10 @@ const backdropMaterial = new THREE.ShaderMaterial({
     uTreeGlow: { value: 0 },
     uWide: { value: 1 },
     uGlowX: { value: 1 },
+    uPan: { value: 0 },
+    uLift: { value: 0 },
+    uHigh: { value: 0 },
+    uSkySpan: { value: 1 - HORIZON_UV },
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
@@ -503,6 +521,10 @@ const backdropMaterial = new THREE.ShaderMaterial({
     uniform float uTreeGlow;
     uniform float uWide;     // < 1 on tall screens, so ridges and curtains keep their shape
     uniform float uGlowX;
+    uniform float uPan;      // sideways slide of the distance while the camera circles
+    uniform float uLift;     // how far the horizon has moved up the frame
+    uniform float uHigh;     // 1 = looking down from the opening position
+    uniform float uSkySpan;  // sky height of the home view; keeps the aurora from squashing
 
     float hash21(vec2 p){
       p = fract(p * vec2(123.34, 456.21));
@@ -533,10 +555,10 @@ const backdropMaterial = new THREE.ShaderMaterial({
     }
 
     vec3 aurora(vec2 p){
-      float y = (p.y - uHorizon) / (1.0 - uHorizon);
+      float y = (p.y - uHorizon) / uSkySpan;
       if (y < 0.0) return vec3(0.0);
       float x = p.x;
-      float mx = (x - 0.5) * uWide + 0.5;
+      float mx = (x - 0.5 + uPan) * uWide + 0.5;
       float warp = fbm3(vec2(mx * 3.2 + uTime * 0.015, y * 1.3)) - 0.5;
       float fibre = fbm3(vec2((mx + warp * 0.10) * 46.0 - uTime * 0.05, y * 1.5 + uTime * 0.03));
       float rays = 0.40 + 0.85 * smoothstep(0.25, 0.80, fibre);
@@ -587,14 +609,14 @@ const backdropMaterial = new THREE.ShaderMaterial({
 
       float mir = uHorizon + (uHorizon - p.y) * 1.65;
       vec3 refl = aurora(vec2(p.x + 0.0018 * sin(p.y * 140.0 + uTime * 0.9), mir));
-      c += refl * 0.36 * exp(-wy * 0.5);
+      c += refl * 0.36 * exp(-wy * 0.5) * (1.0 - 0.85 * smoothstep(0.0, 0.55, uHigh));
 
       float streak = fbm3(vec2(p.x * 9.0, p.y * 55.0 + uTime * 0.05));
       c += vec3(0.014, 0.030, 0.055) * streak * exp(-wy * 3.0) * 0.60;
 
       float bx = (p.x - uTreeBase.x) * uGlowX;
       float below = smoothstep(0.004, 0.10, uTreeBase.y - p.y);
-      c += vec3(0.35, 0.55, 0.95) * exp(-bx * bx * 130.0) * below * 0.10 * uTreeGlow;
+      c += vec3(0.35, 0.55, 0.95) * exp(-bx * bx * 130.0) * below * 0.10 * uTreeGlow * (1.0 - uHigh);
 
       float baseGlow = exp(-(bx * bx * 320.0 + pow((p.y - uTreeBase.y) / 0.030, 2.0)));
       c += vec3(0.26, 0.44, 0.85) * baseGlow * 0.20 * uTreeGlow;
@@ -605,22 +627,22 @@ const backdropMaterial = new THREE.ShaderMaterial({
 
     void main(){
       vec2 p = vUv;
-      float sy = clamp((p.y - uHorizon) / (1.0 - uHorizon), 0.0, 1.0);
+      float sy = clamp((p.y - uHorizon) / uSkySpan, 0.0, 1.0);
 
       vec3 c = mix(vec3(0.0048, 0.0110, 0.0250), vec3(0.0007, 0.0015, 0.0042), pow(sy, 0.5));
       c += vec3(0.010, 0.022, 0.048) * exp(-max(0.0, p.y - uHorizon) * 22.0);
 
-      c += vec3(0.62, 0.76, 1.0) * starField(p) * smoothstep(uHorizon + 0.01, uHorizon + 0.14, p.y) * 0.85;
+      c += vec3(0.62, 0.76, 1.0) * starField(p + vec2(uPan, -uLift)) * smoothstep(uHorizon + 0.01, uHorizon + 0.14, p.y) * 0.85;
       c += aurora(p);
 
-      float mx = (p.x - 0.5) * uWide + 0.5;
+      float mx = (p.x - 0.5 + uPan) * uWide + 0.5;
       float env = 0.34 + 0.66 * smoothstep(0.08, 0.34, abs(p.x - 0.53));
       float farTop  = uHorizon + 0.006 + 0.135 * pow(peaks(mx, 5.0, 6.0), 2.0) * env;
       float nearTop = uHorizon + 0.004 + 0.062 * pow(peaks(mx, 11.0, 8.0), 2.2) * env;
 
       float farFill = 1.0 - smoothstep(farTop - 0.0012, farTop + 0.0012, p.y);
       float lit = smoothstep(-0.10, 0.10, peaks(mx + 0.012, 5.0, 6.0) - peaks(mx - 0.012, 5.0, 6.0));
-      float grain = vnoise(vec2(p.x * 150.0 + p.y * 90.0, p.y * 120.0));
+      float grain = vnoise(vec2((p.x + uPan) * 150.0 + p.y * 90.0, (p.y - uLift) * 120.0));
       float snowCap = smoothstep(0.050, 0.004, farTop - p.y + 0.022 * grain);
       vec3 snowCol = mix(vec3(0.032, 0.058, 0.115), vec3(0.125, 0.200, 0.340), lit);
       c = mix(c, mix(vec3(0.012, 0.022, 0.042), snowCol, snowCap), farFill);
@@ -1372,6 +1394,7 @@ window.addEventListener('pointerdown', trackPointer);
 window.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') releasePointer(); });
 window.addEventListener('pointercancel', releasePointer);
 window.addEventListener('blur', releasePointer);
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopMusic(); });
 document.documentElement.addEventListener('pointerleave', releasePointer);
 
 function stepPointer(dt) {
@@ -1385,9 +1408,12 @@ function stepPointer(dt) {
   pointer.lastY = pointer.y;
 }
 
-/* store holds [offsetX, offsetY, velocityX, velocityY] per flake */
+/* store holds [offsetX, offsetY, velocityX, velocityY] per flake, measured on screen;
+   returns the shifted position (a shared vector, read it straight away) */
+const nudged = new THREE.Vector3();
+const nudgeAxis = new THREE.Vector3();
 function nudge(store, i, x, y, z) {
-  if (pointerDt <= 0) return [x, y];
+  if (pointerDt <= 0) return nudged.set(x, y, z);
   const k = i * 4, M = CONFIG.mouse;
   let ox = store[k], oy = store[k + 1], vx = store[k + 2], vy = store[k + 3];
   let ax = -ox * M.spring, ay = -oy * M.spring;
@@ -1409,17 +1435,57 @@ function nudge(store, i, x, y, z) {
   ox += vx * pointerDt;
   oy += vy * pointerDt;
   store[k] = ox; store[k + 1] = oy; store[k + 2] = vx; store[k + 3] = vy;
-  const world = 2 * VIEW.tanHalf * Math.max(0.6, CAM.distance - z);
-  return [x + ox * world, y + oy * world];
+  const depth = -nudgeVec.set(x, y, z).applyMatrix4(camera.matrixWorldInverse).z;
+  const world = 2 * VIEW.tanHalf * Math.max(0.6, depth);
+  nudged.set(x, y, z).addScaledVector(nudgeAxis.setFromMatrixColumn(camera.matrixWorld, 0), ox * world);
+  return nudged.addScaledVector(nudgeAxis.setFromMatrixColumn(camera.matrixWorld, 1), oy * world);
 }
 
 /* ---------- snow ---------- */
+/* The snow fills real space, so the opening move shows its depth. Both layers are laid
+   out for the home view, plus a second copy turned to face the starting position; the
+   copy fades away as the camera comes round, leaving exactly the home snowfall. */
+const homeCamera = new THREE.PerspectiveCamera();     // the settled view, kept by applyView()
+
+function snowPlaces(t) {
+  const { high, yaw } = cameraMove(t);
+  const start = CONFIG.opening.orbit * DEG;
+  const share = start ? clamp01(yaw / start) : 0;     // 1 at the first frame, 0 once home
+  const widen = lerp(1, CONFIG.opening.snowSpread, high);
+  return [
+    { turn: 0, widen, high, opacity: lerp(1, 0.55, share) },
+    { turn: start, widen, high, opacity: share },
+  ];
+}
+
+/* turn a home-view position about the tree and spread it out */
+function placeSnow(x, z, place) {
+  const s = Math.sin(place.turn), c = Math.cos(place.turn);
+  return [(x * c + z * s) * place.widen, (z * c - x * s) * place.widen];
+}
+
+/* height at which the point above (x, z) leaves the top of the current frame */
+function skyline(x, z) {
+  const m = camera.matrixWorld.elements, eye = camera.position;
+  const dx = x - eye.x, dz = z - eye.z;
+  const k = VIEW.tanHalf * 1.1;
+  const up = dx * m[4] + dz * m[6];
+  const ahead = -(dx * m[8] + dz * m[10]);
+  return eye.y + (k * ahead - up) / Math.max(0.1, m[5] + k * m[9]);
+}
+
+/* seen from above, flakes must still enter from outside: raise where they start */
+function liftTop(x, z, top, high) {
+  if (high <= 0) return top;
+  return top + Math.max(0, skyline(x, z) - top) * smoothstep(0, 0.15, high);
+}
+
 const SNOW_COUNT = IS_MOBILE ? CONFIG.snow.mobileCount : CONFIG.snow.count;
 const snowX = new Float32Array(SNOW_COUNT);
 const snowZ = new Float32Array(SNOW_COUNT);
 const snowSeed = new Float32Array(SNOW_COUNT);
 
-const snowPush = new Float32Array(SNOW_COUNT * 4);
+const snowPush = new Float32Array(SNOW_COUNT * 8);        // one set per copy
 const snow = makeSoftPoints(SNOW_COUNT, 1);
 snow.renderOrder = 12;
 scene.add(snow);
@@ -1443,6 +1509,11 @@ scene.add(snow);
     p[i * 3 + 2] = snowZ[i];
   }
 }
+
+const snowTurned = makeSoftPoints(SNOW_COUNT, 0);
+snowTurned.renderOrder = 12;
+for (const name of ['aSize', 'aAlpha', 'aColor']) snowTurned.geometry.setAttribute(name, snow.geometry.attributes[name]);
+scene.add(snowTurned);
 
 function snowDrop(i, t) {
   const fall = fract(snowSeed[i] + t * 0.03);
@@ -1555,16 +1626,20 @@ const bigFlakes = new THREE.Points(flakeGeometryAttr, new THREE.ShaderMaterial({
 bigFlakes.frustumCulled = false;
 bigFlakes.renderOrder = 13;
 scene.add(bigFlakes);
+const flakesTurned = new THREE.Points(flakeGeometryAttr.clone(), bigFlakes.material);
+flakesTurned.frustumCulled = false;
+flakesTurned.renderOrder = 13;
+scene.add(flakesTurned);
 
 /* pure function of t. Every flake falls through the camera frame at its own depth;
    the circling ones then ease their radius and angle into an orbit round the tree */
-function flakeState(f, t) {
+function flakeState(f, t, place) {
   /* negative phase = still above the frame, so every flake enters from outside */
   const travelled = (t + FLAKE.rush * (1 - Math.exp(-Math.max(0, t) / FLAKE.rushDecay))) * f.fall - f.lag;
   const phase = travelled < 0 ? travelled : fract(travelled);
   const dist = CAM.distance - f.z;
   const halfW = VIEW.tanHalf * VIEW.aspect * dist * 1.05;
-  const top = CAM.height + Math.tan(VIEW.pitch + VIEW.half) * dist + 0.16;
+  const homeTop = CAM.height + Math.tan(VIEW.pitch + VIEW.half) * dist + 0.16;
   const bottom = CAM.height + Math.tan(VIEW.pitch - VIEW.half) * dist - 0.16;
   const fx = VIEW.aimX * (dist / CAM.distance) + f.u * halfW + Math.sin(f.sway + t * 0.9) * 0.10;
   const fz = f.z + Math.cos(f.sway * 1.7 + t * 0.7) * 0.08;
@@ -1579,16 +1654,18 @@ function flakeState(f, t) {
   const near = clamp01((f.z + 1.2) / 2.55);
   const front = smoothstep(-0.7, 0.45, z);
   const landing = 1 - smoothstep(0.93, 1.0, phase) * clamp01(w * 4);  // circling flakes settle on the ice
+  const [wx, wz] = placeSnow(Math.cos(angle) * radius, z, place);
+  const top = liftTop(wx, wz, homeTop, place.high);
   return {
-    x: Math.cos(angle) * radius,
+    x: wx,
     y: lerp(lerp(top, bottom, phase), ringY, w),
-    z,
+    z: wz,
     alpha: landing * lerp(lerp(0.42, 0.70, near), lerp(0.20, 0.80, front), w),
     roll: f.roll + t * f.rollSpeed,
   };
 }
 
-const flakePush = new Float32Array(FLAKE_COUNT * 4);
+const flakePush = new Float32Array(FLAKE_COUNT * 8);      // one set per copy
 
 const zoneVec = new THREE.Vector3();
 function screenOf(x, y, z) {
@@ -1626,19 +1703,25 @@ function coverage(zones, u, v) {
 }
 
 function updateFlakes(t) {
-  const a = bigFlakes.geometry.attributes;
   const zones = clearZones(t);
-  for (let i = 0; i < FLAKE_COUNT; i++) {
-    const f = flakeState(flakeData[i], t);
-    const [x, y] = nudge(flakePush, i, f.x, f.y, f.z);
-    a.position.array[i * 3] = x;
-    a.position.array[i * 3 + 1] = y;
-    a.position.array[i * 3 + 2] = f.z;
-    const at = screenOf(x, y, f.z);
-    a.aAlpha.array[i] = f.alpha * (1 - FLAKE.avoid * coverage(zones, at.u, at.v));
-    a.aRoll.array[i] = f.roll;
-  }
-  a.position.needsUpdate = a.aAlpha.needsUpdate = a.aRoll.needsUpdate = true;
+  const places = snowPlaces(t);
+  [bigFlakes, flakesTurned].forEach((points, copy) => {
+    const place = places[copy];
+    points.visible = place.opacity > 0.003;
+    if (!points.visible) return;
+    const a = points.geometry.attributes;
+    for (let i = 0; i < FLAKE_COUNT; i++) {
+      const f = flakeState(flakeData[i], t, place);
+      const p = nudge(flakePush, copy * FLAKE_COUNT + i, f.x, f.y, f.z);
+      a.position.array[i * 3] = p.x;
+      a.position.array[i * 3 + 1] = p.y;
+      a.position.array[i * 3 + 2] = p.z;
+      const at = screenOf(p.x, p.y, p.z);
+      a.aAlpha.array[i] = f.alpha * place.opacity * (1 - FLAKE.avoid * coverage(zones, at.u, at.v));
+      a.aRoll.array[i] = f.roll;
+    }
+    a.position.needsUpdate = a.aAlpha.needsUpdate = a.aRoll.needsUpdate = true;
+  });
 }
 
 /* ---------- ground ripples ---------- */
@@ -1669,6 +1752,81 @@ function ripplePoint(ring, index, t) {
     alpha: Math.pow(1 - phase, 2.2) * 0.85,
   };
 }
+
+/* ---------- golden dust rings on the ice ---------- */
+const DUST = CONFIG.dust;
+const dustPoints = (() => {
+  const count = IS_MOBILE ? DUST.mobileCount : DUST.count;
+  const rnd = mulberry32(CONFIG.seed + 977);
+  const position = new Float32Array(count * 3);
+  const color = new Float32Array(count * 3);
+  const size = new Float32Array(count);
+  const bright = new Float32Array(count);
+  const seed = new Float32Array(count);
+  const tones = [new THREE.Color(CONFIG.colors.gold), new THREE.Color('#e8a04c'), new THREE.Color('#ffe9c4'), new THREE.Color('#f3c1cf')];
+  for (let i = 0; i < count; i++) {
+    let r = DUST.inner + (DUST.outer - DUST.inner) * Math.pow(rnd(), 1.25);
+    let angle = rnd() * TAU;
+    const ringed = rnd() < 0.68;
+    if (ringed) {
+      const ring = Math.round((r - DUST.inner) / DUST.ringGap);
+      r = DUST.inner + ring * DUST.ringGap + (rnd() - rnd()) * DUST.ringGap * 0.22;
+      /* uneven arcs along each ring, so the turning can be seen */
+      for (let k = 0; k < 3 && rnd() > 0.55 + 0.45 * Math.sin(angle * (2 + (ring % 3)) + ring * 2.4); k++) angle = rnd() * TAU;
+    }
+    position[i * 3] = Math.cos(angle) * r;
+    position[i * 3 + 1] = 0.004 + rnd() * rnd() * 0.05;
+    position[i * 3 + 2] = Math.sin(angle) * r;
+    const tone = tones[rnd() < 0.5 ? 0 : 1 + Math.floor(rnd() * 3)];
+    tone.toArray(color, i * 3);
+    const glint = rnd() > 0.975;
+    size[i] = glint ? 5.0 + rnd() * 3.4 : 2.0 + rnd() * 2.6;
+    const fade = Math.exp(-Math.pow(r / 4.2, 2.6)) * smoothstep(DUST.inner - 0.05, DUST.inner + 0.35, r);
+    bright[i] = fade * (glint ? 1.7 : 0.62 + rnd() * 0.68) * (ringed ? 1.0 : 0.7);
+    seed[i] = rnd() * TAU;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  geo.setAttribute('aColor', new THREE.BufferAttribute(color, 3));
+  geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+  geo.setAttribute('aBright', new THREE.BufferAttribute(bright, 1));
+  geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uTime: U.time, uPixelRatio: U.pixelRatio, uViewScale: U.viewScale, uOpacity: { value: 0 } },
+    vertexShader: /* glsl */`
+      attribute vec3  aColor;
+      attribute float aSize, aBright, aSeed;
+      uniform float uTime, uPixelRatio, uViewScale, uOpacity;
+      varying vec3  vColor;
+      varying float vAlpha;
+      void main(){
+        vec4 world = modelMatrix * vec4(position, 1.0);
+        vec4 mv = viewMatrix * world;
+        gl_Position = projectionMatrix * mv;
+        float d = max(0.05, -mv.z);
+        float wanted = aSize * uViewScale * (4.6 / d);
+        gl_PointSize = clamp(wanted, 1.3, 11.0 * uViewScale + 1.3) * uPixelRatio;
+        float twinkle = 0.62 + 0.38 * pow(0.5 + 0.5 * sin(aSeed * 7.0 + uTime * 1.7), 4.0);
+        /* seen almost edge-on the rings pile up, so they dim toward a low viewpoint */
+        float steep = abs(normalize(world.xyz - cameraPosition).y);
+        float graze = mix(0.30, 1.0, smoothstep(0.08, 0.36, steep));
+        float close = smoothstep(0.7, 2.2, d);
+        vAlpha = aBright * twinkle * graze * close * uOpacity * min(1.0, wanted / 1.3);
+        vColor = aColor;
+      }
+    `,
+    fragmentShader: SOFT_POINTS_FRAGMENT,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const points = new THREE.Points(geo, mat);
+  points.frustumCulled = false;
+  points.renderOrder = 2;
+  return points;
+})();
+scene.add(dustPoints);
 
 /* ---------- spark burst at the crown ---------- */
 const SPARK_COUNT = CONFIG.sparks;
@@ -2035,6 +2193,15 @@ function spinAngle(t) {
   return w * (b - a) * 0.5 + w * (t - b);
 }
 
+/* opening camera move: high = 1 at the starting height, 0 at home; yaw = angle still to travel */
+function cameraMove(t) {
+  const M = CONFIG.opening;
+  const u = clamp01((t - M.descend[0]) / (M.descend[1] - M.descend[0]));
+  const high = 1 - u * u * u * (u * (u * 6 - 15) + 10);
+  const yaw = M.orbit * DEG * Math.pow(1 - clamp01(t / M.descend[1]), M.ease);
+  return { high, yaw };
+}
+
 function hermite(u, m0, m1) {
   const u2 = u * u, u3 = u2 * u;
   return m0 * (u3 - 2 * u2 + u) + (3 * u2 - 2 * u3) + m1 * (u3 - u2);
@@ -2074,9 +2241,15 @@ function flightPoint(u, target = new THREE.Vector3()) {
 const STAR_TOP = new THREE.Vector3(0, TREE.H - 0.012, 0);
 const BURST_CENTER = STAR_TOP.clone();
 
+const UP = new THREE.Vector3(0, 1, 0);
+
 function starPath(t, target) {
-  if (t <= TL.intro) return target.copy(FLIGHT.start);
-  if (t < TL.flight) return flightPoint(hermite((t - TL.intro) / (TL.flight - TL.intro), 0, FLIGHT_END_SLOPE), target);
+  /* the approach is laid out as the circling camera sees it, easing into the tree's own space */
+  if (t <= TL.intro) return target.copy(FLIGHT.start).applyAxisAngle(UP, cameraMove(t).yaw);
+  if (t < TL.flight) {
+    flightPoint(hermite((t - TL.intro) / (TL.flight - TL.intro), 0, FLIGHT_END_SLOPE), target);
+    return target.applyAxisAngle(UP, cameraMove(t).yaw * (1 - smoothstep(TL.intro, TL.flight, t)));
+  }
   if (t < TL.grow) return spiralPoint(growthProgress(t), target);
   return spiralPoint(1, target).lerp(STAR_TOP, smoothstep(TL.grow, TL.grow + 0.45, t));
 }
@@ -2388,7 +2561,7 @@ function updateSparks(t) {
 }
 
 function updateOrnaments(t) {
-  const spin = treeGroup.rotation.y;
+  const spin = treeGroup.rotation.y - cameraMove(t).yaw;       // as seen from the camera
   for (let i = 0; i < ornaments.length; i++) {
     const o = ornaments[i];
     const fade = smoothstep(o.appear, o.appear + 0.55, t);
@@ -2405,7 +2578,7 @@ function updateOrnaments(t) {
     if (o.glow) o.glow.material.opacity = op * 0.26;
 
     /* flat snowflakes counter-rotate so they never turn edge-on into a bright line */
-    if (o.type === 'flake') o.group.rotation.y = -spin;
+    if (o.type === 'flake') o.group.rotation.y = -spin;      // cancels out to face the viewer
 
     const tapped = pointerDt > 0 && o.tappedAt !== undefined ? clamp01((performance.now() - o.tappedAt) / 700) : 1;
     const s = (0.7 + 0.3 * fade) * (1 + 0.45 * Math.sin(tapped * Math.PI));
@@ -2414,15 +2587,25 @@ function updateOrnaments(t) {
 }
 
 function updateSnow(t) {
-  const p = snow.geometry.attributes.position.array;
-  for (let i = 0; i < SNOW_COUNT; i++) {
-    const d = snowDrop(i, t);
-    const [x, y] = nudge(snowPush, i, d.x, d.y, d.z);
-    p[i * 3] = x;
-    p[i * 3 + 1] = y;
-    p[i * 3 + 2] = d.z;
-  }
-  snow.geometry.attributes.position.needsUpdate = true;
+  const places = snowPlaces(t);
+  [snow, snowTurned].forEach((points, copy) => {
+    const place = places[copy];
+    points.visible = place.opacity > 0.003;
+    if (!points.visible) return;
+    points.material.uniforms.uOpacity.value = place.opacity;
+    const out = points.geometry.attributes.position.array;
+    for (let i = 0; i < SNOW_COUNT; i++) {
+      const d = snowDrop(i, t);
+      const [wx, wz] = placeSnow(d.x, d.z, place);
+      const aloft = (d.y + 0.08) / (VIEW.snowTop + 0.08);          // 1 at the top of the fall
+      const y = d.y + (liftTop(wx, wz, VIEW.snowTop, place.high) - VIEW.snowTop) * aloft;
+      const p = nudge(snowPush, copy * SNOW_COUNT + i, wx, y, wz);
+      out[i * 3] = p.x;
+      out[i * 3 + 1] = p.y;
+      out[i * 3 + 2] = p.z;
+    }
+    points.geometry.attributes.position.needsUpdate = true;
+  });
 }
 
 function updateRipples(t) {
@@ -2509,8 +2692,52 @@ function updateCode(t) {
   }
 }
 
+const homeTurn = new THREE.Quaternion();
+const footVec = new THREE.Vector3();
+
+/* place the camera for time t; once the opening is over this is exactly the home view */
+function applyCamera(t) {
+  const { high, yaw } = cameraMove(t);
+  const M = CONFIG.opening;
+  const homeRise = Math.atan2(CAM.height, CAM.distance);
+  const reach = Math.hypot(CAM.distance, CAM.height) * Math.pow(lerp(M.zoom[0], M.zoom[1], VIEW.portrait), high);
+  const rise = lerp(homeRise, M.elevation * DEG, high);
+  const footV = lerp(M.treeFoot[0], M.treeFoot[1], VIEW.portrait);
+  /* the framing is set by where the foot of the tree sits, so it glides evenly down the screen */
+  const below = lerp(homeRise + VIEW.pitch, Math.atan((0.5 - footV) * 2 * VIEW.tanHalf), high);
+  const pitch = below - rise;
+  const back = reach * Math.cos(rise);
+  const height = reach * Math.sin(rise);
+  const aim = VIEW.aimX * (1 - high);
+
+  camera.position.set(Math.sin(yaw) * back, height, Math.cos(yaw) * back);
+  camera.lookAt(Math.cos(yaw) * aim, height + Math.tan(pitch) * back, -Math.sin(yaw) * aim);
+  camera.updateMatrixWorld();
+
+  starGroup.quaternion.copy(homeTurn.copy(homeCamera.quaternion).invert()).premultiply(camera.quaternion);
+  ripple.rotation.y = yaw;
+
+  /* the tree shaders shade front and back around this depth */
+  const depth = (view) => -footVec.set(0, TREE.H * 0.45, 0).applyMatrix4(view.matrixWorldInverse).z;
+  const camDist = CAM.distance + depth(camera) - depth(homeCamera);
+  for (const m of [treeMaterial, treeHaloMaterial, spiralMaterial]) m.uniforms.uCamDist.value = camDist;
+
+  const u = backdropMaterial.uniforms;
+  const horizon = 0.5 - 0.5 * (Math.tan(pitch) / VIEW.tanHalf);
+  u.uHorizon.value = horizon;
+  u.uLift.value = horizon - VIEW.horizon;
+  u.uHigh.value = high;
+  u.uPan.value = -yaw / (2 * Math.atan(VIEW.tanHalf * VIEW.aspect));
+  u.uGlowX.value = VIEW.glowX * (reach / Math.hypot(CAM.distance, CAM.height));
+  footVec.set(0, 0.02, 0).project(camera);
+  u.uTreeBase.value.set(footVec.x * 0.5 + 0.5, footVec.y * 0.5 + 0.5);
+}
+
 function render(t) {
+  applyCamera(t);
   U.time.value = t;
+  dustPoints.rotation.y = (t * TAU) / DUST.period;
+  dustPoints.material.uniforms.uOpacity.value = 0.72 + 0.28 * cameraMove(t).high;
   PROGRESS.value = growthProgress(t);
   backdropMaterial.uniforms.uTreeGlow.value = smoothstep(TL.flight - 0.3, TL.grow, t);
   treeGroup.rotation.y = spinAngle(t);
@@ -2560,15 +2787,15 @@ function applyView(aspect) {
   camera.lookAt(aimX, CAM.height + Math.tan(pitch) * D, 0);
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
+  homeCamera.copy(camera, false);
 
   const u = backdropMaterial.uniforms;
   u.uAspect.value = aspect;
   u.uHorizon.value = horizon;
   u.uWide.value = Math.min(1, lerp(1, aspect / ASPECT, 0.6));
-  u.uGlowX.value = Math.min(1, aspect / ASPECT) * (tanHalf / BASE_TAN);
-  const ndc = new THREE.Vector3(0, 0.02, 0).project(camera);
-  u.uTreeBase.value.set(ndc.x * 0.5 + 0.5, ndc.y * 0.5 + 0.5);
-  placeOverlays();
+  VIEW.glowX = Math.min(1, aspect / ASPECT) * (tanHalf / BASE_TAN);
+  u.uSkySpan.value = 1 - horizon;
+  placeOverlays();                          // measured against the home view
 }
 
 function sizeBuffers(w, h, dpr) {
@@ -2589,7 +2816,7 @@ function pixelRatioNow() {
 /* draw fewer particles at lower quality steps */
 function setDrawRanges() {
   const share = [1, 0.75, 0.55][QUALITY.level];
-  for (const points of [tree, snow, bigFlakes]) {
+  for (const points of [tree, snow, snowTurned, bigFlakes, flakesTurned, dustPoints]) {
     points.geometry.setDrawRange(0, Math.floor(points.geometry.attributes.position.count * share));
   }
 }
@@ -2611,22 +2838,378 @@ window.addEventListener('orientationchange', layout);
 if (window.visualViewport) window.visualViewport.addEventListener('resize', layout);
 
 /* =====================================================================
-   SOUND — synthesised live (no audio files): a music box playing "Jingle Bells"
-   (public domain), a chime when the star lights up, and soft fireworks
+   SOUND — synthesised in the browser (no audio files). The score is an
+   orchestral arrangement of two public-domain carols: the "Carol of the
+   Bells" figure builds under the climbing star, and "Joy to the World"
+   breaks out as it lights the tree. It is rendered once into a buffer that
+   follows the timeline; chimes and fireworks are added live.
    ===================================================================== */
-const sound = { ctx: null, master: null, tape: null, noise: null, on: true, cursor: 0 };
-const BEAT = 0.30;
-const MELODY = (() => {
-  const phrase = [76,1, 76,1, 76,2, 76,1, 76,1, 76,2, 76,1, 79,1, 72,1.5, 74,0.5, 76,4,
-    77,1, 77,1, 77,1.5, 77,0.5, 77,1, 76,1, 76,1, 76,0.5, 76,0.5];
-  const all = [...phrase, 76,1, 74,1, 74,1, 76,1, 74,2, 79,2, ...phrase, 79,1, 79,1, 77,1, 74,1, 72,4];
-  const notes = [];
-  let beat = 0;
-  for (let i = 0; i < all.length; i += 2) { notes.push({ at: beat * BEAT, midi: all[i], gain: 0.20 }); beat += all[i + 1]; }
-  [48, 48, 48, 48, 53, 48, 50, 55, 48, 48, 48, 48, 53, 48, 55, 48]
-    .forEach((midi, bar) => notes.push({ at: bar * 4 * BEAT, midi, gain: 0.12 }));
-  return { notes, length: beat * BEAT + 1.2 };
-})();
+const VOLUME = 0.52;      // leaves room for the limiter's make-up gain
+const sound = { ctx: null, master: null, tape: null, noise: null, on: true, cursor: 0, music: null, musicReady: null, voice: null };
+
+const SCORE = {
+  hit: TL.grow,                                      // the star reaches the crown
+  arrive: CONFIG.finale.start + CONFIG.finale.rise,  // the year bursts into view
+  every: CONFIG.finale.every,
+  get loopStart() { return this.arrive + this.every; },
+  get loopEnd() { return this.arrive + this.every * 2; },
+};
+
+/* the instruments, all built from oscillators and noise inside a synthetic hall;
+   only notes starting between 'from' and 'until' are played, on a clock set to 'from' */
+function orchestra(ctx, from, until) {
+  const rate = ctx.sampleRate;
+  const rnd = mulberry32(CONFIG.seed + 2400);
+  const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+
+  const out = ctx.destination;
+
+  const tail = ctx.createBuffer(2, Math.ceil(rate * 2.8), rate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = tail.getChannelData(ch);
+    let soft = 0;
+    for (let i = 0; i < d.length; i++) {
+      soft += (rnd() * 2 - 1 - soft) * 0.45;
+      d[i] = soft * Math.pow(1 - i / d.length, 2.6) * Math.min(1, i / (rate * 0.018));
+    }
+  }
+  const hall = ctx.createConvolver();
+  hall.buffer = tail;
+  const send = ctx.createGain();
+  send.gain.value = 0.5;
+  send.connect(hall);
+  hall.connect(out);
+
+  const noise = ctx.createBuffer(1, rate * 4, rate);
+  { const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = rnd() * 2 - 1; }
+
+  /* a level that rises, holds and dies away, placed left-right in the hall */
+  function shape(at, peak, attack, hold, release, pan = 0) {
+    const g = ctx.createGain();
+    const top = at + attack, fall = at + Math.max(attack, hold);
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.linearRampToValueAtTime(peak, top);
+    g.gain.setValueAtTime(peak, fall);
+    g.gain.exponentialRampToValueAtTime(0.0001, fall + release);
+    let end = g;
+    if (pan && ctx.createStereoPanner) {
+      end = ctx.createStereoPanner();
+      end.pan.value = pan;
+      g.connect(end);
+    }
+    end.connect(out);
+    end.connect(send);
+    return g;
+  }
+  function filter(type, freq, into, q = 0.7) {
+    const f = ctx.createBiquadFilter();
+    f.type = type; f.frequency.value = freq; f.Q.value = q;
+    f.connect(into);
+    return f;
+  }
+  function osc(type, freq, at, stop, into, detune = 0, vibrato = null) {
+    const o = ctx.createOscillator();
+    o.type = type; o.frequency.value = freq; o.detune.value = detune;
+    if (vibrato) vibrato.connect(o.detune);
+    o.connect(into);
+    o.start(at); o.stop(stop);
+    return o;
+  }
+  function wobble(at, stop, speed, cents) {
+    const depth = ctx.createGain();
+    depth.gain.value = cents;
+    osc('sine', speed, at, stop, depth);
+    return depth;
+  }
+  function rush(at, stop, into) {
+    const s = ctx.createBufferSource();
+    s.buffer = noise; s.loop = true;
+    s.connect(into);
+    s.start(at, (at * 0.37) % 3); s.stop(stop);
+  }
+
+  const kit = {
+    strings(m, at, length, gain, { attack = 0.22, release = 0.6, bright = 2800, pan = 0 } = {}) {
+      const stop = at + Math.max(attack, length) + release;
+      const f = filter('lowpass', bright, shape(at, gain * 0.34, attack, length, release, pan));
+      const vib = wobble(at, stop, 5.3, 6);
+      for (const d of [-11, 0, 10]) osc('sawtooth', hz(m), at, stop, f, d, vib);
+    },
+    brass(m, at, length, gain, { attack = 0.05, release = 0.35, pan = 0 } = {}) {
+      const stop = at + Math.max(attack, length) + release;
+      const f = filter('lowpass', 500, shape(at, gain * 0.42, attack, length, release, pan), 0.9);
+      f.frequency.setValueAtTime(500, at);
+      f.frequency.linearRampToValueAtTime(Math.min(5200, 900 + hz(m) * 6), at + attack + 0.05);
+      f.frequency.exponentialRampToValueAtTime(Math.min(3000, 600 + hz(m) * 3.5), at + attack + 0.55);
+      osc('sawtooth', hz(m), at, stop, f, -6);
+      osc('sawtooth', hz(m), at, stop, f, 7);
+      if (m >= 50) {                                       // an octave below, unless that is mere rumble
+        const low = ctx.createGain(); low.gain.value = 0.3; low.connect(f);
+        osc('square', hz(m) / 2, at, stop, low);
+      }
+    },
+    choir(m, at, length, gain, { attack = 0.3, release = 0.8, pan = 0 } = {}) {
+      const stop = at + Math.max(attack, length) + release;
+      const body = shape(at, gain, attack, length, release, pan);
+      const voices = ctx.createGain();
+      for (const [freq, q, level] of [[780, 7, 1], [1180, 8, 0.7], [2850, 11, 0.3]]) {   // an open "ah"
+        const part = ctx.createGain(); part.gain.value = level; part.connect(body);
+        voices.connect(filter('bandpass', freq, part, q));
+      }
+      const vib = wobble(at, stop, 4.7, 15);
+      for (const d of [-15, 1, 14]) osc('sawtooth', hz(m), at, stop, voices, d, vib);
+    },
+    pluck(m, at, gain, pan = 0) {
+      const g = shape(at, gain, 0.005, 0.005, 0.7, pan);
+      osc('triangle', hz(m), at, at + 0.75, g);
+      const high = ctx.createGain(); high.gain.value = 0.35; high.connect(g);
+      osc('sine', hz(m + 12), at, at + 0.75, high);
+    },
+    bell(m, at, gain, length = 2.4, pan = 0) {
+      [[1, 1, 1], [2.76, 0.32, 0.55], [5.4, 0.12, 0.3]].forEach(([ratio, level, share]) => {
+        osc('sine', hz(m) * ratio, at, at + length * share + 0.1, shape(at, gain * level, 0.006, 0.006, length * share, pan));
+      });
+    },
+    timpani(m, at, gain) {
+      for (const [ratio, level] of [[1, 1], [1.5, 0.35]]) {
+        const o = osc('sine', hz(m) * ratio * 1.3, at, at + 1.2, shape(at, gain * level, 0.004, 0.004, 1.1 / ratio, -0.25));
+        o.frequency.setValueAtTime(hz(m) * ratio * 1.3, at);
+        o.frequency.exponentialRampToValueAtTime(hz(m) * ratio, at + 0.08);
+      }
+      rush(at, at + 0.2, filter('lowpass', 420, shape(at, gain * 0.5, 0.003, 0.003, 0.14, -0.25)));
+    },
+    impact(at, gain) {
+      const o = osc('sine', 78, at, at + 2.6, shape(at, gain, 0.006, 0.05, 2.4));
+      o.frequency.setValueAtTime(78, at);
+      o.frequency.exponentialRampToValueAtTime(34, at + 0.55);
+      const f = filter('lowpass', 1400, shape(at, gain * 0.6, 0.004, 0.02, 1.0));
+      f.frequency.setValueAtTime(1400, at);
+      f.frequency.exponentialRampToValueAtTime(90, at + 0.9);
+      rush(at, at + 1.1, f);
+    },
+    crash(at, gain, length = 3.4) {
+      rush(at, at + length + 0.1, filter('highpass', 4200, shape(at, gain, 0.006, 0.03, length, 0.2)));
+      rush(at + 0.003, at + length * 0.6 + 0.1, filter('bandpass', 6800, shape(at + 0.003, gain * 0.7, 0.006, 0.03, length * 0.55, -0.3), 1.4));
+    },
+    /* cymbal rising into the next downbeat */
+    swell(start, crest, gain) {
+      const g = shape(start, gain, crest - start, crest - start, 0.1);
+      g.gain.cancelScheduledValues(0);
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.exponentialRampToValueAtTime(gain, crest);
+      g.gain.exponentialRampToValueAtTime(0.0001, crest + 0.12);
+      const f = filter('highpass', 2000, g);
+      f.frequency.setValueAtTime(2000, start);
+      f.frequency.exponentialRampToValueAtTime(6500, crest);
+      rush(start, crest + 0.15, f);
+    },
+  };
+
+  /* keep to this slice: 'times' lists which arguments are moments in the score */
+  for (const [name, times] of [['strings', [1]], ['brass', [1]], ['choir', [1]], ['pluck', [1]], ['bell', [1]],
+    ['timpani', [1]], ['impact', [0]], ['crash', [0]], ['swell', [0, 1]]]) {
+    const play = kit[name];
+    kit[name] = (...args) => {
+      const start = args[times[0]];
+      if (start < from || start >= until) return;
+      for (const i of times) args[i] -= from;
+      play(...args);
+    };
+  }
+  kit.roll = (m, start, end, quiet, loud) => {
+    for (let x = start; x < end - 0.04; x += 0.072) {
+      kit.timpani(m, x, lerp(quiet, loud, Math.pow((x - start) / (end - start), 2)));
+    }
+  };
+  return kit;
+}
+
+/* notes are [midi, beat, beats]; chords are [from, to, notes, bass] */
+const D_MAJOR = [[62, 66, 69, 74], 38];
+const A_MAJOR = [[61, 64, 69, 73], 45];
+const G_MAJOR = [[59, 62, 67, 71], 43];
+const OPENING_TUNE = [[74, 0, 1], [73, 1, 0.75], [71, 1.75, 0.25], [69, 2, 1.5], [67, 3.5, 0.5], [66, 4, 1], [64, 5, 1],
+  [62, 6, 1.5], [69, 7.5, 0.5], [71, 8, 1.5], [71, 9.5, 0.5], [73, 10, 1.5], [73, 11.5, 0.5]];
+const OPENING_CHORDS = [[0, 2, D_MAJOR], [2, 4, D_MAJOR], [4, 5, D_MAJOR], [5, 6, A_MAJOR], [6, 7.5, D_MAJOR],
+  [7.5, 10, G_MAJOR], [10, 12, A_MAJOR]];
+const REFRAIN_TUNE = [[74, 0, 2.7],
+  [74, 3, 0.5], [74, 3.5, 0.5], [73, 4, 0.5], [71, 4.5, 0.5], [69, 5, 0.5], [69, 5.5, 0.75], [67, 6.25, 0.25], [66, 6.5, 0.5],
+  [74, 7, 0.5], [74, 7.5, 0.5], [73, 8, 0.5], [71, 8.5, 0.5], [69, 9, 0.5], [69, 9.5, 0.75], [67, 10.25, 0.25], [66, 10.5, 0.5],
+  [66, 11, 0.5], [66, 11.5, 0.5], [66, 12, 0.5], [66, 12.5, 0.5], [66, 13, 0.25], [67, 13.25, 0.25], [69, 13.5, 1.5],
+  [67, 15, 0.25], [66, 15.25, 0.25], [69, 15.5, 0.75], [67, 16.25, 0.25], [66, 16.5, 0.5], [64, 17, 1]];
+const REFRAIN_CHORDS = [[0, 3, D_MAJOR], [3, 5, D_MAJOR], [5, 7, D_MAJOR], [7, 9, D_MAJOR], [9, 11, D_MAJOR],
+  [11, 13.5, D_MAJOR], [13.5, 15.5, D_MAJOR], [15.5, 17, D_MAJOR], [17, 18, A_MAJOR]];
+
+function scoreMusic(ctx, sliceStart, sliceEnd) {
+  const o = orchestra(ctx, sliceStart, sliceEnd);
+
+  /* tune in brass over two octaves, strings above */
+  const tune = (notes, from, beat, power) => {
+    for (const [m, at, beats] of notes) {
+      const when = from + at * beat, length = beats * beat * 0.92, p = power(at);
+      o.brass(m, when, length, 0.30 * p, { pan: -0.15 });
+      o.brass(m - 12, when, length, 0.21 * p, { pan: 0.2 });
+      o.strings(m + 12, when, length, 0.16 * p, { attack: 0.04, release: 0.3, bright: 5600, pan: 0.35 });
+    }
+  };
+  const chords = (list, from, beat, power) => {
+    for (const [a, b, [notes, bass]] of list) {
+      const when = from + a * beat, length = (b - a) * beat * 0.96, p = power(a);
+      notes.forEach((m, i) => {
+        o.strings(m - 12, when, length, 0.075 * p, { attack: 0.08, pan: (i - 1.5) * 0.3 });
+        if (i) o.choir(m, when, length, 0.17 * p, { attack: 0.14, pan: (i - 2) * 0.4 });
+      });
+      o.brass(bass, when, length, 0.13 * p, { attack: 0.08 });
+      o.strings(bass, when, length, 0.10 * p, { attack: 0.06, bright: 700 });
+      o.timpani(bass, when, 0.17 * p);
+    }
+  };
+
+  /* 1 — one star: a low pedal and a distant bell */
+  const bar = (TL.grow - TL.intro) / 5, q = bar / 3;
+  o.strings(38, 0, TL.intro + bar * 2, 0.17, { attack: 0.9, release: 1.2, bright: 420 });
+  o.strings(45, 0, TL.intro + bar * 2, 0.09, { attack: 1.1, release: 1.2, bright: 560 });
+  o.strings(74, 0.15, TL.intro + bar, 0.030, { attack: 0.8, pan: -0.5 });
+  o.strings(81, 0.4, TL.intro + bar, 0.022, { attack: 0.9, pan: 0.5 });
+  o.bell(74, 0.05, 0.16, 3.2);
+  o.bell(86, 0.78, 0.07, 2.4, 0.4);
+
+  /* 2 — the climb: five bars of the bell figure, gathering weight */
+  const figure = [[77, 0], [76, 1], [77, 1.5], [74, 2]];
+  const climb = [[[50, 57, 62, 65], 38], [[50, 57, 62, 65], 38], [[46, 53, 58, 62], 46], [[43, 55, 58, 62], 43], [[45, 57, 61, 64], 45]];
+  climb.forEach(([notes, bass], b) => {
+    const from = TL.intro + b * bar;
+    for (const [m, beat] of figure) {
+      const when = from + beat * q;
+      o.pluck(m, when, 0.085 + b * 0.022, -0.2);
+      if (b >= 1) o.pluck(m + 12, when, 0.02 + b * 0.012, 0.4);
+      if (b >= 2) o.strings(m - 12, when, q * 0.7, 0.05 + b * 0.016, { attack: 0.03, release: 0.12, bright: 2200, pan: 0.25 });
+    }
+    if (b >= 1) notes.forEach((m, i) => o.strings(m, from, bar, 0.026 + b * 0.012, { attack: bar * 0.5, release: 0.35, pan: (i - 1.5) * 0.35 }));
+    if (b >= 2) notes.slice(1).forEach((m, i) => o.choir(m + 12, from, bar, 0.028 + (b - 2) * 0.022, { attack: bar * 0.6, release: 0.4, pan: (i - 1) * 0.45 }));
+    if (b >= 1) o.strings(bass - 12 < 33 ? bass : bass - 12, from, bar, 0.05 + b * 0.016, { attack: 0.15, release: 0.3, bright: 600 });
+    if (b === 2 || b === 3) { o.timpani(bass, from, 0.13 + b * 0.04); o.timpani(bass, from + 2 * q, 0.09 + b * 0.03); }
+  });
+  const lastBar = TL.intro + 4 * bar;
+  o.brass(57, lastBar - bar, bar * 2 - 0.06, 0.09, { attack: bar * 1.8, release: 0.1, pan: -0.3 });
+  o.brass(64, lastBar, bar - 0.06, 0.11, { attack: bar * 0.85, release: 0.1, pan: 0.3 });
+  o.roll(45, lastBar, TL.grow, 0.04, 0.26);
+  o.swell(TL.grow - 1.7, TL.grow, 0.17);
+  [57, 59, 61, 62, 64, 66, 67, 69, 71, 73, 74, 76, 78, 79, 81].forEach((m, i, run) => {
+    o.strings(m, TL.grow - bar + (i / run.length) * (bar - 0.03), bar / run.length, 0.035 + i * 0.004, { attack: 0.02, release: 0.12, bright: 4200 });
+  });
+
+  /* 3 — the tree lights: the whole orchestra */
+  const beat = (SCORE.arrive - SCORE.hit) / 12;
+  o.impact(SCORE.hit, 0.40);
+  o.crash(SCORE.hit, 0.22);
+  o.bell(86, SCORE.hit, 0.12, 3);
+  o.bell(93, SCORE.hit + 0.09, 0.08, 2.6, 0.4);
+  tune(OPENING_TUNE, SCORE.hit, beat, () => 1);
+  chords(OPENING_CHORDS, SCORE.hit, beat, () => 1);
+  o.swell(SCORE.arrive - 1.6, SCORE.arrive, 0.15);
+  o.roll(45, SCORE.arrive - 1.0, SCORE.arrive, 0.03, 0.2);
+
+  /* 4 — two identical rounds, so the second can repeat for as long as the page stays open */
+  const pace = SCORE.every / 18;
+  for (let round = 0; round < 2; round++) {
+    const from = SCORE.arrive + round * SCORE.every;
+    const power = (at) => (at < 3 ? 1.08 : at < 11 ? 0.68 : 0.68 + 0.32 * (at - 11) / 7);
+    o.impact(from, 0.40);
+    o.crash(from, 0.22);
+    o.bell(86, from, 0.12, 3);
+    o.bell(90, from + 0.1, 0.08, 2.6, -0.4);
+    tune(REFRAIN_TUNE, from, pace, power);
+    chords(REFRAIN_CHORDS, from, pace, power);
+    o.swell(from + SCORE.every - 1.6, from + SCORE.every, 0.15);
+    o.roll(45, from + SCORE.every - 1.2, from + SCORE.every, 0.03, 0.2);
+  }
+}
+
+/* Render the score off line; resolves to null where Web Audio cannot. A single long graph
+   with thousands of notes is very slow, so short slices are rendered side by side and
+   added together (each runs on into the next for its notes and the hall to die away). */
+const SLICE = 4.4, SLICE_TAIL = 6.8;
+function renderMusic() {
+  const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if (!Offline) return Promise.resolve(null);
+  const rate = IS_MOBILE ? 32000 : 44100;
+  const total = Math.ceil(SCORE.loopEnd * rate);
+  const slice = (from) => new Promise((resolve, reject) => {
+    const length = Math.min(total - Math.round(from * rate), Math.ceil((SLICE + SLICE_TAIL) * rate));
+    const ctx = new Offline(2, length, rate);
+    scoreMusic(ctx, from, from + SLICE);
+    ctx.oncomplete = (e) => resolve({ at: Math.round(from * rate), part: e.renderedBuffer });
+    const running = ctx.startRendering();
+    if (running && running.catch) running.catch(reject);
+  });
+  const slices = [];
+  for (let i = 0; i * SLICE < SCORE.loopEnd; i++) slices.push(i * SLICE);
+  return Promise.resolve().then(() => Promise.all(slices.map(slice))).then((parts) => {
+    const buffer = new Offline(2, 1, rate).createBuffer(2, total, rate);
+    let peak = 0;
+    for (let ch = 0; ch < 2; ch++) {
+      const out = buffer.getChannelData(ch);
+      for (const { at, part } of parts) {
+        const d = part.getChannelData(ch);
+        for (let i = 0; i < d.length && at + i < total; i++) out[at + i] += d[i];
+      }
+      for (let i = 0; i < total; i++) peak = Math.max(peak, Math.abs(out[i]));
+    }
+    /* raise the level and round off the few highest peaks */
+    const lift = peak > 0 ? 1.3 / peak : 1;
+    for (let ch = 0; ch < 2; ch++) {
+      const out = buffer.getChannelData(ch);
+      for (let i = 0; i < total; i++) {
+        const v = out[i] * lift, a = Math.abs(v);
+        out[i] = a < 0.7 ? v : Math.sign(v) * (0.7 + 0.27 * Math.tanh((a - 0.7) / 0.27));
+      }
+    }
+    /* ease the end of the repeating round into what precedes its start, so the loop has no seam */
+    const blend = Math.round(0.03 * rate), back = Math.round(SCORE.every * rate), end = Math.round(SCORE.loopEnd * rate);
+    for (let ch = 0; ch < 2; ch++) {
+      const out = buffer.getChannelData(ch);
+      for (let i = end - blend; i < end; i++) out[i] = lerp(out[i], out[i - back], (i - end + blend + 1) / blend);
+    }
+    return buffer;
+  }).catch((e) => { console.warn('music unavailable:', e); return null; });
+}
+
+function prepareMusic() {
+  if (!sound.musicReady) sound.musicReady = renderMusic().then((buffer) => { sound.music = buffer; });
+  return sound.musicReady;
+}
+
+function stopMusic() {
+  const voice = sound.voice;
+  if (!voice) return;
+  sound.voice = null;
+  const now = sound.ctx.currentTime;
+  voice.level.gain.cancelScheduledValues(now);
+  voice.level.gain.setValueAtTime(voice.level.gain.value, now);
+  voice.level.gain.linearRampToValueAtTime(0, now + 0.08);
+  voice.source.stop(now + 0.1);
+}
+
+/* keep the score where the timeline is: start it, or restart it after a pause, replay or stall */
+function followMusic(t) {
+  if (!sound.music || sound.ctx.state !== 'running') return;
+  const now = sound.ctx.currentTime;
+  if (sound.voice && Math.abs(now - sound.voice.origin - t) < 0.3) return;
+  stopMusic();
+  const source = sound.ctx.createBufferSource();
+  source.buffer = sound.music;
+  source.loop = true;
+  source.loopStart = SCORE.loopStart;
+  source.loopEnd = SCORE.loopEnd;
+  const level = sound.ctx.createGain();
+  level.gain.setValueAtTime(0, now);
+  level.gain.linearRampToValueAtTime(1, now + 0.05);
+  source.connect(level);
+  level.connect(sound.master);
+  source.start(now, t < SCORE.loopEnd ? t : SCORE.loopStart + ((t - SCORE.loopStart) % SCORE.every));
+  sound.voice = { source, level, origin: now - t, fading: false };
+}
 
 function initAudio() {
   const Context = window.AudioContext || window.webkitAudioContext;
@@ -2635,8 +3218,10 @@ function initAudio() {
     const ctx = new Context();
     sound.ctx = ctx;
     sound.master = ctx.createGain();
-    sound.master.gain.value = sound.on ? 0.7 : 0;
-    const limiter = ctx.createDynamicsCompressor();
+    sound.master.gain.value = sound.on ? VOLUME : 0;
+    const limiter = ctx.createDynamicsCompressor();       // catches peaks, leaves the dynamics alone
+    limiter.threshold.value = -6; limiter.knee.value = 6; limiter.ratio.value = 8;
+    limiter.attack.value = 0.003; limiter.release.value = 0.25;
     sound.master.connect(limiter);
     limiter.connect(ctx.destination);
     if (ctx.createMediaStreamDestination) {
@@ -2693,6 +3278,11 @@ function boom(when, gain) {
 /* queue every sound that falls inside the next fraction of a second of the timeline */
 function soundTick(t) {
   if (!sound.ctx || !sound.on) return;
+  followMusic(t);
+  if (exporting && sound.voice && !sound.voice.fading && t > CONFIG.duration - 0.9) {   // let the video end gently
+    sound.voice.fading = true;
+    sound.voice.level.gain.setTargetAtTime(0, sound.ctx.currentTime, 0.28);
+  }
   if (t < sound.cursor - 0.6 || t > sound.cursor + 0.8) sound.cursor = t;    // replay or jump
   const from = sound.cursor, to = t + 0.22;
   if (to <= from) return;
@@ -2700,24 +3290,21 @@ function soundTick(t) {
   const now = sound.ctx.currentTime;
   const within = (at, play) => { if (at >= from && at < to) play(now + Math.max(0, at - t)); };
 
-  for (let loop = Math.max(0, Math.floor((from - 0.5) / MELODY.length)); loop <= Math.floor((to - 0.5) / MELODY.length); loop++) {
-    for (const n of MELODY.notes) within(0.5 + loop * MELODY.length + n.at, (w) => bell(w, n.midi, n.gain));
-  }
   within(TL.grow, (w) => {
-    [88, 91, 96, 100].forEach((m, i) => bell(w + i * 0.07, m, 0.2));
-    hiss(w, 1.1, 0.07, 'highpass', 5000, 9000, 0.05);
+    [86, 90, 93, 98].forEach((m, i) => bell(w + i * 0.07, m, 0.1));
+    hiss(w, 1.1, 0.04, 'highpass', 5000, 9000, 0.05);
   });
   const first = Math.max(0, Math.floor((from - FW.start - 6) / FW.interval));
   for (let k = first; k < first + 14; k++) {
     const at = launchTime(k);
     if (isQuiet(at)) continue;
-    within(at, (w) => hiss(w, FW.rise, 0.035, 'bandpass', 500, 2200, 0.3));
-    within(at + FW.rise, (w) => boom(w, 0.55));
+    within(at, (w) => hiss(w, FW.rise, 0.025, 'bandpass', 500, 2200, 0.3));
+    within(at + FW.rise, (w) => boom(w, 0.38));
   }
   for (let n = Math.max(0, Math.floor((from - FIN.start - 4) / FIN.every)); n <= Math.floor((to - FIN.start) / FIN.every); n++) {
     const at = FIN.start + n * FIN.every;
     within(at, (w) => hiss(w, FIN.rise, 0.06, 'bandpass', 400, 2400, 0.3));
-    within(at + FIN.rise, (w) => { boom(w, 1); [84, 88, 91].forEach((m, i) => bell(w + 0.1 + i * 0.09, m, 0.14)); });
+    within(at + FIN.rise, (w) => boom(w, 0.6));            // the score brings its own bells here
   }
 }
 
@@ -2751,6 +3338,7 @@ const field = (id) => document.getElementById(id);
 function togglePause() {
   if (exporting || !gate.hidden) return;
   playing = !playing;
+  if (!playing) stopMusic();
   btnPause.textContent = playing ? '暂停' : '继续';
   btnPause.classList.toggle('is-on', !playing);
 }
@@ -2772,8 +3360,9 @@ function toggleUI() {
 function setSound(on) {
   sound.on = on;
   if (on) initAudio();
-  if (sound.master) sound.master.gain.value = on ? 0.7 : 0;
+  if (sound.master) sound.master.gain.value = on ? VOLUME : 0;
   sound.cursor = clockT;
+  if (!on) stopMusic();
   btnSound.textContent = on ? '声音' : '静音';
   btnSound.classList.toggle('is-on', on);
   btnSound.setAttribute('aria-pressed', String(on));
@@ -2781,6 +3370,7 @@ function setSound(on) {
 
 /* ---------- start screen ---------- */
 function openGate() {
+  stopMusic();
   gate.hidden = false;
   ui.classList.add('is-hidden');
   field('gateTitle').textContent = GIFT.to ? `${GIFT.to}，有一棵圣诞树送给你` : '有一棵圣诞树送给你';
@@ -3014,7 +3604,11 @@ async function startExport() {
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
   const stream = canvas.captureStream(60);
-  if (audioTrack) stream.addTrack(audioTrack.clone());
+  if (audioTrack) {
+    stream.addTrack(audioTrack.clone());
+    await prepareMusic();                                    // the score starts with the first frame
+    stopMusic();
+  }
   sound.cursor = 0;
   const rec = new MediaRecorder(stream, { mimeType: picked.mime, videoBitsPerSecond: 22000000 });
   const chunks = [];
@@ -3053,6 +3647,7 @@ function endRecording() {
 }
 
 function restoreAfterExport() {
+  stopMusic();
   exporting = false;
   document.body.classList.remove('is-exporting');
   exportBar.classList.remove('is-on');
@@ -3103,6 +3698,8 @@ function frame(now) {
   if (playing) {
     clockT += dt;
     soundTick(clockT);
+  } else {
+    stopMusic();
   }
 
   const target = codeOn ? 1 : 0;
@@ -3145,6 +3742,7 @@ async function boot() {
 
   bootEl.classList.add('is-done');
   resolveReady(true);
+  setTimeout(prepareMusic, 60);                              // after the first picture is up
   requestAnimationFrame((now) => { lastNow = now; frame(now); });
 }
 

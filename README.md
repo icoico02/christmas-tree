@@ -38,14 +38,14 @@ https://icoico02.github.io/christmas-tree/#to=小明&msg=圣诞快乐&from=阿�
 
 | 时间 | 画面 |
 | --- | --- |
-| 0 – 1.5s | 地平线上一颗星星，雪花开始从画面外落下 |
-| 1.5 – 7.0s | 星星飞到树脚，沿 5 圈螺旋上升，圣诞树随之生长 |
-| 7.0 – 7.8s | 星星到顶暴闪 |
+| 0 – 1.5s | 高处俯看冰面上转动的金色粒子环，远处一颗星星，雪花开始从画面外落下 |
+| 1.5 – 7.0s | 星星飞到树脚，沿 5 圈螺旋上升，圣诞树随之生长；镜头绕树旋转、下降推近 |
+| 7.0 – 7.8s | 星星到顶暴闪，镜头落到正面构图 |
 | 7.8 – 9.8s | 挂件与祝福语出现，烟花升空，树开始旋转，部分雪花绕树飞行 |
 | 15.2 – 20s | 粒子拼出 “2027” 和爱心（竖屏只显示 “2027”），之后每 14 秒重复 |
 | 20s 以后 | 持续展示 |
 
-音乐是用 Web Audio 合成的八音盒版《Jingle Bells》（公有领域曲目）。浏览器要求点击后才能出声。
+配乐由浏览器用 Web Audio 实时合成，是两首公有领域圣诞曲目的管弦风格改编：星星上升时是《钟声颂歌》（Carol of the Bells）的固定音型层层加强，树点亮的瞬间进入《普世欢腾》（Joy to the World），之后每 14 秒随结尾画面循环。浏览器要求点击后才能出声。
 
 ## 手机适配
 
@@ -72,7 +72,7 @@ python3 -m http.server 8000
 
 ## 修改参数
 
-主要数值集中在 `index.html` 顶部的 `CONFIG`：`tree`、`flakes`、`fireworks`、`finale`（结尾文字）、`mouse`、`wishes`（挂件祝福语）、`greeting`、`code`、`quality`、`timeline`。
+主要数值集中在 `index.html` 顶部的 `CONFIG`：`tree`、`opening`（开场运镜）、`dust`（地面粒子环）、`flakes`、`fireworks`、`finale`（结尾文字）、`mouse`、`wishes`（挂件祝福语）、`greeting`、`code`、`quality`、`timeline`。
 
 ## 文件
 
