@@ -1,5 +1,5 @@
 # Cloudflare Pages: one page serves every route; the script reads the path.
-/create        /index.html   200
+/create        /             200
 /g/*           /index.html   200
 /m/*           /index.html   200
 
