@@ -2,6 +2,16 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
+<script>
+  /* one page serves /, /create, /g/<id> and /m/<id>: resolve every relative URL from the site root */
+  (function () {
+    if (location.protocol === 'file:') return;
+    var root = location.pathname.replace(/\/(?:g|m)\/[^/]*\/?$/, '/').replace(/\/create\/?$/, '/').replace(/[^/]*$/, '');
+    var base = document.createElement('base');
+    base.href = root;
+    document.head.appendChild(base);
+  })();
+</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
 <meta name="theme-color" content="#02040a" />
 <title>送你一棵圣诞树</title>
@@ -122,31 +132,72 @@
   }
   #gate p{margin:0;color:#eaf4ff;font-size:19px;letter-spacing:.16em;text-shadow:0 0 18px rgba(130,180,255,.7)}
   #gate small{color:var(--ink-dim);font-size:12px;letter-spacing:.1em}
-  #gate .btn{pointer-events:auto;min-height:48px;padding:0 34px;font-size:15px;letter-spacing:.24em;animation:breathe 2.4s ease-in-out infinite}
+  #gate .btn{pointer-events:auto;text-decoration:none;display:inline-flex;align-items:center;min-height:48px;padding:0 34px;font-size:15px;letter-spacing:.24em;animation:breathe 2.4s ease-in-out infinite}
   @keyframes breathe{0%,100%{box-shadow:0 0 12px rgba(130,180,255,.25)}50%{box-shadow:0 0 30px rgba(150,200,255,.65)}}
 
-  #custom{position:fixed;inset:0;z-index:45;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(2,4,10,.55)}
+  .layer{position:fixed;inset:0;z-index:45;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(2,4,10,.55)}
   .panel{
-    width:min(380px,100%);max-height:100%;overflow:auto;padding:18px 20px;border-radius:18px;
+    width:min(400px,100%);max-height:100%;overflow:auto;padding:18px 20px;border-radius:18px;
     border:1px solid rgba(180,210,255,.2);background:rgba(8,14,28,.94);color:#dce9ff;
+    -webkit-overflow-scrolling:touch;overscroll-behavior:contain;
   }
   .panel h2{margin:0 0 12px;font-size:15px;letter-spacing:.14em}
   .panel label{display:block;margin-bottom:10px;font-size:12px;color:var(--ink)}
-  .panel input{
+  .panel label .count{float:right;color:var(--ink-dim);font-variant-numeric:tabular-nums}
+  .panel label .count.is-over{color:#ff9aa5}
+  .panel input,.panel textarea{
     display:block;width:100%;margin-top:4px;padding:9px 11px;border-radius:10px;border:1px solid var(--line);
     background:rgba(255,255,255,.05);color:#eef6ff;font-size:16px;user-select:text;-webkit-user-select:text;
+    font-family:inherit;
   }
-  .panel .row{display:flex;gap:8px;justify-content:flex-end}
-  .panel #copyState{min-height:18px;margin:0 0 8px;font-size:12px;color:#9fd8ff}
+  .panel textarea{min-height:96px;resize:vertical;line-height:1.5}
+  .panel input:focus,.panel textarea:focus{outline:none;border-color:rgba(170,205,255,.55)}
+  .panel .code-input{font:600 17px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;text-transform:uppercase}
+  .panel .row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:4px}
+  .panel .row.is-left{justify-content:flex-start}
+  .panel .msg{min-height:18px;margin:0 0 8px;font-size:12px;line-height:1.6;color:#9fd8ff;white-space:pre-line}
+  .panel .msg.is-error{color:#ffb0b8}
+  .panel .note{margin:12px 0 0;font-size:11.5px;line-height:1.7;color:var(--ink-dim)}
+  .panel .note a,.panel .mine a{color:#bcd8ff}
+  .panel .status{margin:0 0 12px;padding:9px 12px;border-radius:10px;background:rgba(120,170,255,.08);font-size:13px;line-height:1.6}
+  .panel .status.is-open{background:rgba(255,205,120,.1);color:#ffe3b0}
+  .panel .link-row{display:flex;gap:6px;align-items:stretch;margin:4px 0 12px}
+  .panel .link-row input{margin:0;font-size:13px}
+  .panel .mine{margin:14px 0 0;padding-top:12px;border-top:1px solid var(--line);font-size:12px;line-height:1.9;color:var(--ink)}
+  .panel .mine ul{margin:4px 0 0;padding-left:18px}
+  .panel .btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+  a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
 
   /* short screens (phones held sideways): two columns so the buttons stay visible */
   @media (max-height:500px){
-    .panel{display:grid;grid-template-columns:1fr 1fr;column-gap:12px;width:min(560px,100%);padding:12px 16px}
-    .panel h2,.panel #copyState,.panel .row{grid-column:1 / -1}
-    .panel h2{margin-bottom:8px}
-    .panel label{margin-bottom:6px}
-    .panel input{padding:6px 10px}
+    #editorForm{display:grid;grid-template-columns:1fr 1fr;column-gap:12px;width:min(620px,100%);padding:12px 16px}
+    #editorForm > :not(label),#editorForm label.is-wide{grid-column:1 / -1}
+    #editorForm h2{margin-bottom:8px}
+    #editorForm label{margin-bottom:6px}
+    #editorForm input{padding:6px 10px}
+    #editorForm textarea{min-height:60px}
   }
+
+  /* floating bars: create-page preview, the end of a gift */
+  .bar{
+    position:fixed;left:50%;bottom:calc(22px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:35;
+    display:flex;gap:8px;padding:6px;border-radius:999px;
+    border:1px solid rgba(180,210,255,.16);background:rgba(6,12,22,.62);
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    animation:barIn .5s var(--ease-out);
+  }
+  .bar .btn{min-height:40px;padding:0 16px;font-size:13px;letter-spacing:.08em}
+  @keyframes barIn{from{opacity:0;transform:translate(-50%,12px)}}
+  body.is-exporting .bar{display:none}
+  /* wide screens: the greeting sits at the bottom, so the bar goes to the top */
+  @media (min-width:821px) and (pointer:fine){
+    .bar{top:22px;bottom:auto}
+    @keyframes barIn{from{opacity:0;transform:translate(-50%,-12px)}}
+  }
+  @media (max-width:820px), (pointer:coarse){ body.has-bar .controls{opacity:0;pointer-events:none} }
+
+  #posterLayer .panel{width:min(420px,100%);text-align:center}
+  #posterImg{display:block;width:100%;max-height:62vh;object-fit:contain;border-radius:12px;margin:0 auto 10px;user-select:auto;-webkit-user-select:auto;-webkit-touch-callout:default}
 
   #wish{
     position:fixed;left:0;top:0;z-index:30;max-width:72vw;padding:9px 14px;border-radius:999px;white-space:nowrap;
@@ -209,30 +260,82 @@
     <button class="btn" id="btnReplay" type="button">重播</button>
     <button class="btn" id="btnPause" type="button">暂停</button>
     <button class="btn is-on" id="btnSound" type="button" aria-pressed="true">声音</button>
-    <button class="btn" id="btnCustom" type="button">定制</button>
-    <button class="btn btn-primary" id="btnExport" type="button" title="导出 1080P 视频">导出</button>
+    <button class="btn" id="btnLetter" type="button" hidden>看信</button>
+    <button class="btn" id="btnManage" type="button" hidden>管理</button>
+    <button class="btn btn-primary" id="btnExport" type="button" title="导出 1080P 视频" hidden>导出</button>
+    <a class="btn btn-primary" id="btnGive" href="create" hidden>送一份</a>
   </div>
 </div>
 
 <div id="gate" hidden>
   <p id="gateTitle">有一棵圣诞树送给你</p>
   <button class="btn btn-primary" id="btnStart" type="button">点击点亮</button>
-  <small>打开声音，效果更好</small>
+  <a class="btn btn-primary" id="gateLink" href="./" hidden>去看看圣诞树</a>
+  <small id="gateHint">打开声音，效果更好</small>
 </div>
 
-<div id="custom" hidden>
-  <form class="panel" id="customForm" autocomplete="off">
-    <h2>定制祝福</h2>
-    <label>送给<input id="inTo" maxlength="12" placeholder="对方的名字" /></label>
-    <label>祝福语<input id="inMsg" maxlength="24" placeholder="Merry Christmas" /></label>
-    <label>署名<input id="inFrom" maxlength="12" placeholder="你的名字" /></label>
-    <label>分享链接<input id="outLink" readonly /></label>
-    <p id="copyState" role="status"></p>
+<!-- create a gift (/create) and edit it (/m/<id>) -->
+<div class="layer" id="editorLayer" hidden>
+  <form class="panel" id="editorForm" autocomplete="off" novalidate>
+    <h2 id="editorTitle">定制一棵圣诞树</h2>
+    <label class="is-wide" id="codeRow">兑换码
+      <input id="inCode" class="code-input" maxlength="16" placeholder="TREE-XXXX-XXXX" autocapitalize="characters" spellcheck="false" />
+    </label>
+    <label>送给 <span class="count" data-for="inTo"></span><input id="inTo" placeholder="对方的名字（必填）" /></label>
+    <label>署名 <span class="count" data-for="inFrom"></span><input id="inFrom" placeholder="你的名字" /></label>
+    <label class="is-wide">树上的祝福 <span class="count" data-for="inMsg"></span><input id="inMsg" placeholder="Merry Christmas" /></label>
+    <label class="is-wide">写一封信（可不填） <span class="count" data-for="inLetter"></span><textarea id="inLetter" placeholder="动画结束后，信会出现在画面中央"></textarea></label>
+    <p class="msg" id="editorMsg" role="status"></p>
     <div class="row">
-      <button class="btn btn-primary" type="submit">应用并复制链接</button>
-      <button class="btn" id="btnClose" type="button">关闭</button>
+      <button class="btn" id="btnEditorClose" type="button" hidden>返回</button>
+      <button class="btn" id="btnPreview" type="button">预览</button>
+      <button class="btn btn-primary" id="btnSubmit" type="submit">生成链接</button>
     </div>
+    <div class="mine" id="mine" hidden>你送出的礼物：<ul id="mineList"></ul></div>
+    <p class="note" id="editorNote">兑换码可以在店铺购买。一个兑换码生成一份礼物，生成后还能随时修改祝福、导出视频。</p>
   </form>
+</div>
+
+<!-- the sender's page for one gift (/m/<id>) -->
+<div class="layer" id="manageLayer" hidden>
+  <div class="panel" id="managePanel">
+    <h2 id="manageTitle">管理礼物</h2>
+    <p class="msg" id="manageNotice"></p>
+    <p class="status" id="manageStatus" hidden></p>
+    <div id="manageBody" hidden>
+      <label>分享链接，发给对方</label>
+      <div class="link-row"><input id="outLink" readonly /><button class="btn btn-primary" id="btnCopy" type="button">复制</button></div>
+      <div class="row is-left">
+        <button class="btn" id="btnPoster" type="button">分享图</button>
+        <button class="btn" id="btnExport2" type="button">导出视频</button>
+        <button class="btn" id="btnEdit" type="button">修改祝福</button>
+        <button class="btn btn-primary" id="btnWatch" type="button">看效果</button>
+      </div>
+      <p class="note">这是你的管理页，请收藏这个网址。对方打开后，这里会显示“已打开”。<br />管理页丢了也没关系：到 <a href="create">定制页</a> 再输入一次兑换码就能找回（之前的管理页会失效）。</p>
+    </div>
+  </div>
+</div>
+
+<div class="layer" id="posterLayer" hidden>
+  <div class="panel">
+    <img id="posterImg" alt="分享图" />
+    <p class="msg" id="posterMsg">长按图片保存，或点下面的按钮下载</p>
+    <div class="row" style="justify-content:center">
+      <a class="btn btn-primary" id="posterSave" download="圣诞树分享图.jpg">下载</a>
+      <button class="btn" id="btnPosterClose" type="button">关闭</button>
+    </div>
+  </div>
+</div>
+
+<div class="bar" id="previewBar" hidden>
+  <button class="btn" id="btnBackEdit" type="button">返回修改</button>
+  <button class="btn btn-primary" id="btnPreviewSubmit" type="button">生成链接</button>
+</div>
+
+<div class="bar" id="endBar" hidden>
+  <button class="btn" id="btnAgain" type="button">再看一遍</button>
+  <button class="btn" id="btnLetter2" type="button" hidden>看信</button>
+  <a class="btn btn-primary" href="create">我也要送一份</a>
 </div>
 
 <div id="wish" role="status"></div>
@@ -316,7 +419,9 @@ const CONFIG = {
   quality: { slowMs: 26, sample: 90 },
   /* tap an ornament to read one of these */
   wishes: ['愿你平安喜乐', '圣诞快乐呀', '所愿皆成真', '新的一年闪闪发光', '愿好运常伴', '今天也要开心', '万事胜意', '温暖过冬'],
-  shareBase: 'https://icoico02.github.io/christmas-tree/',
+  // the letter appears after the show; exports with a letter run this much longer
+  letter: { at: 20.4, fade: 0.9, hold: 9 },
+  limits: { to: 12, msg: 24, letter: 200, from: 12, letterLines: 10 },   // the server checks the same
   /* particle fireworks behind the tree once it is lit; sizes are fractions of the frame height */
   fireworks: {
     start: 7.8,            // first launch (s): right after the star bursts
@@ -389,15 +494,22 @@ const CONFIG = {
 
 const TAU = Math.PI * 2;
 
-/* personal greeting, carried in the link after '#' so names are never sent to the server */
-const cleanText = (v, max) => Array.from(String(v || '').replace(/[\u0000-\u001f\u007f]/g, '').trim()).slice(0, max).join('');
-function readGift() {
-  const q = new URLSearchParams(location.search);
-  const h = new URLSearchParams(location.hash.slice(1));
-  const get = (k, max) => cleanText(h.get(k) ?? q.get(k), max);
-  return { to: get('to', 12), msg: get('msg', 24), from: get('from', 12) };
-}
-const GIFT = readGift();
+/* which page this is: / (the default tree), /create, /g/<id> (a gift), /m/<id> (its sender's page) */
+const ROUTE = (() => {
+  if (location.protocol === 'file:') return { mode: 'home' };
+  const p = location.pathname;
+  let m = p.match(/\/g\/([^/]+)\/?$/);
+  if (m) return { mode: 'gift', id: decodeURIComponent(m[1]) };
+  m = p.match(/\/m\/([^/]+)\/?$/);
+  if (m) return { mode: 'manage', id: decodeURIComponent(m[1]) };
+  if (/\/create\/?$/.test(p)) return { mode: 'create' };
+  return { mode: 'home' };
+})();
+const SITE = location.protocol === 'file:' ? '' : new URL('./', document.baseURI).href;   // ends with '/'
+
+/* the personal greeting; filled from the server on gift pages, from the form on /create */
+const GIFT = { to: '', msg: '', letter: '', from: '' };
+const textLength = (s) => Array.from(String(s)).length;
 
 /* current quality step: 0 full, 1 lighter, 2 lightest */
 const QUALITY = { level: 0, auto: true, frames: 0, total: 0 };
@@ -2458,6 +2570,7 @@ function placeOverlays() {
   const a = VIEW.aspect;
   const width = Math.min(0.31 * ASPECT, 0.86 * a);          // greeting width in frame heights (4:1 art)
   placePlane(greeting, 0.033 * (VIEW.aimX / CAM.aimX), lerp(-0.418, -0.318, VIEW.portrait), width / a, width / 4);
+  placeLetter();
 
   if (!codeMesh) return;
   let fx, fy, fw, fh;
@@ -2490,6 +2603,119 @@ function placeOverlays() {
 }
 
 const greeting = screenPlane(makeGreetingTexture(), 30);
+
+/* ---------- the letter: a card in the middle of the frame after the show (drawn on the canvas, so it records) ---------- */
+const LETTER_FONT = '"Kaiti SC", "STKaiti", "KaiTi", "Songti SC", serif';
+
+/* Chinese breaks between any two characters; Latin words stay whole */
+function wrapLetter(ctx, text, maxWidth) {
+  const lines = [];
+  for (const para of String(text).split('\n')) {
+    let line = '';
+    for (const token of para.match(/[A-Za-z0-9'’.,!?;:\-]+|\s+|./gu) || ['']) {
+      const next = line + token;
+      const tail = /^[，。！？、；：）」』”’…,.!?;:)]$/.test(token);   // closing marks never start a line
+      if (line && !tail && ctx.measureText(next).width > maxWidth) {
+        lines.push(line.trimEnd());
+        line = /^\s+$/.test(token) ? '' : token;
+      } else line = next;
+    }
+    lines.push(line.trimEnd());
+  }
+  return lines;
+}
+
+/* tall screens get a narrower card with fewer characters per line, so the text stays large */
+const letterIsTall = () => VIEW.aspect < 1;
+
+function makeLetterTexture() {
+  const tall = letterIsTall();
+  const W = tall ? 820 : 1200, pad = tall ? 72 : 96, size = 46, lead = 78;
+  const probe = document.createElement('canvas').getContext('2d');
+  probe.font = `400 ${size}px ${LETTER_FONT}`;
+  const lines = wrapLetter(probe, GIFT.letter || ' ', W - pad * 2);
+  const head = GIFT.to ? 92 : 0;
+  const sign = GIFT.from ? 104 : 24;
+  const H = Math.round(pad * 1.6 + head + lines.length * lead + sign);
+
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d');
+  const r = 46;
+  ctx.beginPath();
+  ctx.roundRect ? ctx.roundRect(4, 4, W - 8, H - 8, r) : ctx.rect(4, 4, W - 8, H - 8);
+  const paper = ctx.createLinearGradient(0, 0, 0, H);
+  paper.addColorStop(0, 'rgb(14,22,40)');                   // opaque: bright glows behind would shine through
+  paper.addColorStop(1, 'rgb(6,10,22)');
+  ctx.fillStyle = paper;
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(255,214,150,0.34)';
+  ctx.stroke();
+
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(255,200,120,0.35)';
+  ctx.shadowBlur = 10;
+  let y = pad * 0.85;
+  if (GIFT.to) {
+    ctx.font = `400 ${size + 6}px ${LETTER_FONT}`;
+    ctx.fillStyle = 'rgba(255,226,170,0.95)';
+    ctx.textAlign = 'left';
+    ctx.fillText(`亲爱的 ${GIFT.to}：`, pad, y + 20);
+    y += head;
+  }
+  ctx.font = `400 ${size}px ${LETTER_FONT}`;
+  ctx.fillStyle = 'rgba(236,240,250,0.92)';
+  for (const line of lines) {
+    ctx.fillText(line, pad, y + lead / 2);
+    y += lead;
+  }
+  if (GIFT.from) {
+    ctx.textAlign = 'right';
+    ctx.fillStyle = 'rgba(255,226,170,0.9)';
+    ctx.fillText(`—— ${GIFT.from}`, W - pad, y + 52);
+  }
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.userData.ratio = H / W;
+  tex.userData.tall = tall;
+  return tex;
+}
+
+const letterMesh = screenPlane(new THREE.CanvasTexture(document.createElement('canvas')), 40);
+letterMesh.visible = false;
+let letterOpen = false;    // live: shown by the viewer; export: by the clock
+let letterSeen = false;    // opened once by itself in this run of the show
+let letterFade = 0;
+
+/* width in frame heights; tall letters shrink so they always fit */
+function placeLetter() {
+  const map = letterMesh.material.map;
+  if (GIFT.letter && map && map.userData.tall !== letterIsTall()) { refreshLetter(); return; }   // turned the phone
+  const a = VIEW.aspect;
+  const ratio = (letterMesh.material.map && letterMesh.material.map.userData.ratio) || 0.8;
+  let w = Math.min(0.86 * a, 0.66);
+  let h = w * ratio;
+  if (h > 0.84) { w *= 0.84 / h; h = 0.84; }
+  placePlane(letterMesh, 0, lerp(0.03, 0.06, VIEW.portrait), w / a, h);
+}
+
+function refreshLetter() {
+  if (letterMesh.material.map) letterMesh.material.map.dispose();
+  letterMesh.material.map = GIFT.letter ? makeLetterTexture() : null;
+  letterMesh.material.needsUpdate = true;
+  if (!GIFT.letter) { letterOpen = false; letterFade = 0; }
+  placeLetter();
+}
+
+function updateLetter(t) {
+  if (exporting) letterFade = GIFT.letter ? smoothstep(CONFIG.letter.at, CONFIG.letter.at + CONFIG.letter.fade, t) : 0;
+  letterMesh.visible = letterFade > 0.002 && !!GIFT.letter;
+  letterMesh.material.opacity = letterFade;
+}
 
 /* ---------- source layer ---------- */
 const TOKEN_RE = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)|\b(const|let|var|function|return|if|else|for|while|new|class|this|true|false|null|uniform|attribute|varying|void|float|vec2|vec3|vec4|gl_FragColor|gl_Position|gl_PointSize)\b|\b(\d+(?:\.\d+)?)\b/g;
@@ -2893,6 +3119,7 @@ function render(t) {
   updateFlakes(t);
   updateFireworks(t);
   updateFinale(t);
+  updateLetter(t);
 
   bakeBackdrop();
   composer.render();
@@ -3418,7 +3645,7 @@ function boom(when, gain) {
 function soundTick(t) {
   if (!sound.ctx || !sound.on) return;
   followMusic(t);
-  if (exporting && sound.voice && !sound.voice.fading && t > CONFIG.duration - 0.9) {   // let the video end gently
+  if (exporting && sound.voice && !sound.voice.fading && t > exportLength() - 0.9) {   // let the video end gently
     sound.voice.fading = true;
     sound.voice.level.gain.setTargetAtTime(0, sound.ctx.currentTime, 0.28);
   }
@@ -3468,9 +3695,14 @@ const exportFill = document.getElementById('exportFill');
 const exportTime = document.getElementById('exportTime');
 
 const btnSound = document.getElementById('btnSound');
-const btnCustom = document.getElementById('btnCustom');
 const gate = document.getElementById('gate');
-const custom = document.getElementById('custom');
+const editorLayer = document.getElementById('editorLayer');
+const manageLayer = document.getElementById('manageLayer');
+const posterLayer = document.getElementById('posterLayer');
+const previewBar = document.getElementById('previewBar');
+const endBar = document.getElementById('endBar');
+const LAYERS = [editorLayer, manageLayer, posterLayer];
+const layerOpen = () => LAYERS.some((l) => !l.hidden);
 const wishBox = document.getElementById('wish');
 const field = (id) => document.getElementById(id);
 
@@ -3488,6 +3720,7 @@ function replay() {
   clockT = 0;
   playing = true;
   userShells.length = 0;
+  resetLetter();
   btnPause.textContent = '暂停';
   btnPause.classList.remove('is-on');
 }
@@ -3512,9 +3745,21 @@ function openGate() {
   stopMusic();
   gate.hidden = false;
   ui.classList.add('is-hidden');
-  field('gateTitle').textContent = GIFT.to ? `${GIFT.to}，有一棵圣诞树送给你` : '有一棵圣诞树送给你';
+  field('gateTitle').textContent = GIFT.to
+    ? `${GIFT.to}，${GIFT.from ? GIFT.from + ' 送你' : '有'}一棵圣诞树`
+    : '有一棵圣诞树送给你';
   playing = false;
   clockT = 0;
+}
+
+/* a gift that cannot be opened: say why and offer a way on */
+function gateProblem(title, hint, action) {
+  openGate();
+  field('gateTitle').textContent = title;
+  field('gateHint').textContent = hint;
+  field('btnStart').hidden = action !== 'retry';
+  field('btnStart').textContent = '重新加载';
+  field('gateLink').hidden = action === 'retry';
 }
 
 function closeGate() {
@@ -3524,63 +3769,473 @@ function closeGate() {
 }
 
 function startShow() {
+  if (!field('btnStart').hidden && field('btnStart').textContent === '重新加载') { location.reload(); return; }
   closeGate();
   if (sound.on) initAudio();                                 // browsers only allow sound after a tap
   clockT = 0;
   sound.cursor = 0;
   playing = true;
+  resetLetter();
 }
 
-/* ---------- greeting editor ---------- */
+/* ---------- the letter, live ---------- */
+function resetLetter() {
+  letterOpen = false;
+  letterSeen = false;
+}
+
+function setLetter(open) {
+  letterOpen = open && !!GIFT.letter;
+  letterSeen = true;
+  for (const b of [field('btnLetter'), field('btnLetter2')]) b.textContent = letterOpen ? '收起信' : '看信';
+}
+
+/* opens by itself once the show reaches it; eases in and out */
+function stepLetter(dt) {
+  if (!GIFT.letter || ROUTE.mode === 'home') return;
+  if (playing && !letterSeen && clockT >= CONFIG.letter.at) setLetter(true);
+  const target = letterOpen ? 1 : 0;
+  letterFade += (target - letterFade) * Math.min(1, dt / (CONFIG.letter.fade * 0.35));
+  if (Math.abs(target - letterFade) < 0.003) letterFade = target;
+}
+
+/* ---------- small helpers for the pages below ---------- */
 function refreshGreeting() {
   const fresh = makeGreetingTexture();
   if (greeting.material.map) greeting.material.map.dispose();
   greeting.material.map = fresh;
   greeting.material.needsUpdate = true;
-  document.title = GIFT.to ? `送给${GIFT.to}的圣诞树` : '送你一棵圣诞树';
+  refreshLetter();
+  const name = GIFT.to ? `送给${GIFT.to}的圣诞树` : '送你一棵圣诞树';
+  document.title = ROUTE.mode === 'manage' ? '管理 · ' + name : name;
+  const hasLetter = !!GIFT.letter && ROUTE.mode !== 'home';
+  field('btnLetter').hidden = !hasLetter;
+  field('btnLetter2').hidden = !hasLetter;
 }
 
-function giftHash() {
-  const p = new URLSearchParams();
-  for (const key of ['to', 'msg', 'from']) if (GIFT[key]) p.set(key, GIFT[key]);
-  const text = p.toString();
-  return text ? '#' + text : '';
+function setGift(g) {
+  GIFT.to = String(g.to || '');
+  GIFT.msg = String(g.msg || '');
+  GIFT.letter = String(g.letter || '');
+  GIFT.from = String(g.from || '');
+  refreshGreeting();
 }
 
-function shareLink() {
-  const base = location.protocol === 'file:' ? CONFIG.shareBase : location.origin + location.pathname;
-  return base + giftHash();
+const giftLink = (id) => SITE + 'g/' + id;
+const manageLink = (id, key) => SITE + 'm/' + id + '#k=' + key;
+
+async function api(method, path, body, key) {
+  const headers = { Accept: 'application/json' };
+  if (body) headers['Content-Type'] = 'application/json';
+  if (key) headers['X-Manage-Key'] = key;
+  let res;
+  try {
+    res = await fetch(SITE + 'api/' + path, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+  } catch (e) {
+    return { status: 0, data: {} };
+  }
+  let data = {};
+  try { data = await res.json(); } catch (e) { /* not json */ }
+  return { status: res.status, data };
+}
+
+/* gifts made in this browser, so the sender can find their pages again */
+const MINE_KEY = 'tree.mine';
+function readMine() {
+  try { return JSON.parse(localStorage.getItem(MINE_KEY)) || []; } catch (e) { return []; }
+}
+function rememberGift(id, key, to) {
+  try {
+    const list = readMine().filter((g) => g.id !== id);
+    list.unshift({ id, key, to, at: Date.now() });
+    localStorage.setItem(MINE_KEY, JSON.stringify(list.slice(0, 30)));
+  } catch (e) { /* private mode */ }
+}
+const mineFor = (id) => readMine().find((g) => g.id === id);
+
+async function copyText(input) {
+  try {
+    await navigator.clipboard.writeText(input.value);
+    return true;
+  } catch (e) {
+    input.focus();
+    input.select();
+    return false;
+  }
+}
+
+function showLayer(layer) {
+  for (const l of LAYERS) l.hidden = l !== layer;
+}
+
+/* ---------- the form: create (/create) or edit (/m/<id>) ---------- */
+const LIMIT = CONFIG.limits;
+const FIELDS = { inTo: LIMIT.to, inMsg: LIMIT.msg, inLetter: LIMIT.letter, inFrom: LIMIT.from };
+const DRAFT_KEY = 'tree.draft';
+
+function formGift() {
+  const line = (id) => field(id).value.replace(/\s+/g, ' ').trim();
+  return {
+    to: line('inTo'), msg: line('inMsg'), from: line('inFrom'),
+    letter: field('inLetter').value.replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim(),
+  };
+}
+
+function fillForm(g) {
+  field('inTo').value = g.to || '';
+  field('inMsg').value = g.msg || '';
+  field('inLetter').value = g.letter || '';
+  field('inFrom').value = g.from || '';
+  updateCounts();
+}
+
+function updateCounts() {
+  for (const el of document.querySelectorAll('#editorForm .count')) {
+    const id = el.dataset.for;
+    const value = id === 'inLetter' ? field(id).value.replace(/\n/g, '') : field(id).value.trim();
+    const n = textLength(value);
+    el.textContent = `${n} / ${FIELDS[id]}`;
+    el.classList.toggle('is-over', n > FIELDS[id]);
+  }
+}
+
+/* the same checks as the server, so most mistakes never leave the page */
+function formProblems(g) {
+  const out = [];
+  if (!g.to) out.push('请填写对方的名字');
+  if (textLength(g.to) > LIMIT.to) out.push(`对方的名字最多 ${LIMIT.to} 个字`);
+  if (textLength(g.msg) > LIMIT.msg) out.push(`树上的祝福最多 ${LIMIT.msg} 个字`);
+  if (textLength(g.from) > LIMIT.from) out.push(`署名最多 ${LIMIT.from} 个字`);
+  if (textLength(g.letter.replace(/\n/g, '')) > LIMIT.letter) out.push(`信最多 ${LIMIT.letter} 个字`);
+  if (g.letter.split('\n').length > LIMIT.letterLines) out.push(`信最多 ${LIMIT.letterLines} 行`);
+  return out;
+}
+
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const CARD_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+/* { code } or { problem } */
+function readCode() {
+  const raw = field('inCode').value.toUpperCase().replace(/[\s\-—_]/g, '');
+  if (!raw) return { problem: '请输入兑换码' };
+  const shaped = raw.length === 12 && [...raw].every((c) => CARD_CHARS.includes(c));
+  if (shaped && !raw.startsWith('TREE')) return { problem: '这像是贺卡的兑换码。圣诞树的兑换码以 TREE 开头，请检查一下' };
+  if (!shaped || ![...raw].every((c) => CODE_CHARS.includes(c))) return { problem: '兑换码格式不对，应该像 TREE-XXXX-XXXX' };
+  return { code: raw };
+}
+
+function editorMessage(text, error) {
+  const m = field('editorMsg');
+  m.textContent = text;
+  m.classList.toggle('is-error', !!error);
+}
+
+function saveDraft() {
+  if (ROUTE.mode !== 'create') return;
+  try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...formGift(), code: field('inCode').value })); } catch (e) { /* ignore */ }
 }
 
 function openEditor() {
   if (exporting) return;
-  field('inTo').value = GIFT.to;
-  field('inMsg').value = GIFT.msg;
-  field('inFrom').value = GIFT.from;
-  field('outLink').value = shareLink();
-  field('copyState').textContent = '';
-  custom.hidden = false;
+  const editing = ROUTE.mode === 'manage';
+  field('editorTitle').textContent = editing ? '修改祝福' : '定制一棵圣诞树';
+  field('codeRow').hidden = editing;
+  field('editorNote').hidden = editing;
+  field('btnEditorClose').hidden = !editing;
+  field('btnSubmit').textContent = editing ? '保存修改' : '生成链接';
+  if (editing) fillForm(GIFT);
+  editorMessage('');
+  previewBar.hidden = true;
+  document.body.classList.remove('has-bar');
+  showLayer(editorLayer);
+  renderMine();
 }
 
-async function applyEditor(event) {
-  event.preventDefault();
-  GIFT.to = cleanText(field('inTo').value, 12);
-  GIFT.msg = cleanText(field('inMsg').value, 24);
-  GIFT.from = cleanText(field('inFrom').value, 12);
-  history.replaceState(null, '', location.pathname + giftHash());
-  refreshGreeting();
-  const link = shareLink();
-  field('outLink').value = link;
-  try {
-    await navigator.clipboard.writeText(link);
-    field('copyState').textContent = '已应用，链接已复制，发给对方即可';
-  } catch (e) {
-    field('outLink').select();
-    field('copyState').textContent = '已应用，请长按或选中上面的链接复制';
+function renderMine() {
+  const list = ROUTE.mode === 'create' ? readMine() : [];
+  field('mine').hidden = !list.length;
+  const ul = field('mineList');
+  ul.textContent = '';
+  for (const g of list.slice(0, 8)) {
+    const li = document.createElement('li');
+    const a = document.createElement('a');
+    a.href = manageLink(g.id, g.key);
+    a.textContent = `送给 ${g.to || '（未命名）'}`;
+    li.append(a);
+    ul.append(li);
   }
 }
 
-window.addEventListener('hashchange', () => { Object.assign(GIFT, readGift()); refreshGreeting(); });
+/* play the show with what is in the form, as the recipient will see it */
+function previewForm() {
+  const g = formGift();
+  const problems = formProblems(g);
+  if (problems.length) { editorMessage(problems.join('\n'), true); return; }
+  setGift(g);
+  showLayer(null);
+  if (ROUTE.mode === 'create') {
+    previewBar.hidden = false;
+    document.body.classList.add('has-bar');
+  }
+  startShow();
+}
+
+let retryTimer = 0;
+async function submitForm(event) {
+  if (event) event.preventDefault();
+  if (exporting) return;
+  const g = formGift();
+  const problems = formProblems(g);
+  if (ROUTE.mode === 'create') {
+    const c = readCode();
+    if (c.problem) problems.unshift(c.problem);
+    if (problems.length) { openEditor(); editorMessage(problems.join('\n'), true); return; }
+    await createGift(c.code, g);
+  } else {
+    if (problems.length) { editorMessage(problems.join('\n'), true); return; }
+    await saveGift(g);
+  }
+}
+
+function busy(on) {
+  for (const b of [field('btnSubmit'), field('btnPreviewSubmit')]) b.disabled = on;
+}
+
+async function createGift(code, g) {
+  busy(true);
+  editorMessage('正在生成…');
+  const r = await api('POST', 'gifts', { code, ...g });
+  busy(false);
+  if (r.status === 201 || r.status === 409) {
+    rememberGift(r.data.id, r.data.manageKey, r.status === 201 ? g.to : '');
+    try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* ignore */ }
+    location.href = manageLink(r.data.id, r.data.manageKey) + (r.status === 201 ? '&new=1' : '&found=1');
+    return;
+  }
+  openEditor();
+  if (r.status === 403) editorMessage('兑换码不对，请检查后再试', true);
+  else if (r.status === 400) editorMessage((r.data.errors || ['内容不符合要求']).join('\n'), true);
+  else if (r.status === 429) {
+    let wait = r.data.retryAfter || 60;
+    busy(true);
+    clearInterval(retryTimer);
+    const tick = () => {
+      editorMessage(`试错次数太多，请 ${wait} 秒后再试`, true);
+      if (wait-- <= 0) { clearInterval(retryTimer); busy(false); editorMessage(''); }
+    };
+    tick();
+    retryTimer = setInterval(tick, 1000);
+  } else editorMessage('网络不太好，请稍后再试。填写的内容已经保存在这台设备上', true);
+}
+
+/* ---------- the sender's page ---------- */
+let manageKey = '';
+
+async function saveGift(g) {
+  busy(true);
+  editorMessage('正在保存…');
+  const r = await api('PUT', 'gifts/' + ROUTE.id, g, manageKey);
+  busy(false);
+  if (r.status === 200) {
+    setGift(g);
+    rememberGift(ROUTE.id, manageKey, g.to);
+    openManage('已保存，对方再打开链接就会看到新的内容');
+  } else if (r.status === 400) editorMessage((r.data.errors || ['内容不符合要求']).join('\n'), true);
+  else if (r.status === 403) editorMessage('管理链接已经失效，请到定制页重新输入兑换码找回', true);
+  else editorMessage('网络不太好，请稍后再试', true);
+}
+
+function formatTime(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function setManageStatus(firstOpened) {
+  const el = field('manageStatus');
+  el.hidden = false;
+  el.classList.toggle('is-open', !!firstOpened);
+  el.textContent = firstOpened ? `对方已经打开过了（${formatTime(firstOpened)}）` : '对方还没有打开';
+}
+
+function openManage(notice) {
+  if (exporting) return;
+  previewBar.hidden = true;
+  document.body.classList.remove('has-bar');
+  showLayer(manageLayer);
+  if (notice !== undefined) field('manageNotice').textContent = notice;
+  /* fresh "opened" state each time the panel comes back */
+  if (manageKey && !field('manageBody').hidden) {
+    api('GET', 'gifts/' + ROUTE.id, null, manageKey).then((r) => { if (r.status === 200) setManageStatus(r.data.firstOpened); });
+  }
+}
+
+/* null when the page is ready, or a reason it cannot be */
+async function loadManage() {
+  const hash = new URLSearchParams(location.hash.slice(1));
+  manageKey = hash.get('k') || (mineFor(ROUTE.id) || {}).key || '';
+  const fresh = hash.has('new') ? '礼物已生成！复制下面的链接发给对方吧。'
+    : hash.has('found') ? '这个兑换码之前已经生成过礼物，这就是那一份，内容没有改动。需要的话可以点“修改祝福”。'
+    : '';
+  if (hash.has('new') || hash.has('found')) history.replaceState(null, '', location.pathname + '#k=' + manageKey);
+
+  field('btnManage').hidden = false;
+  field('btnExport').hidden = false;
+  field('manageTitle').textContent = '管理礼物';
+  if (!/^[a-hjkmnp-z2-9]{24}$/.test(manageKey)) {
+    field('manageNotice').textContent = '这个管理链接不完整。请用生成礼物后得到的完整链接打开，或者到定制页重新输入兑换码找回。';
+    field('btnManage').hidden = field('btnExport').hidden = true;
+    return 'bad';
+  }
+  const r = await api('GET', 'gifts/' + ROUTE.id, null, manageKey);
+  if (r.status !== 200) {
+    field('manageNotice').textContent = r.status === 403
+      ? '这个管理链接已经失效（可能用兑换码重新找回过）。请到定制页再次输入兑换码，获取新的管理链接。'
+      : '网络不太好，请稍后刷新页面再试。';
+    field('btnManage').hidden = field('btnExport').hidden = true;
+    return 'error';
+  }
+  setGift(r.data);
+  rememberGift(ROUTE.id, manageKey, r.data.to);
+  field('manageTitle').textContent = `送给 ${r.data.to} 的圣诞树`;
+  field('manageNotice').textContent = fresh;
+  field('outLink').value = giftLink(ROUTE.id);
+  field('manageBody').hidden = false;
+  setManageStatus(r.data.firstOpened);
+  return null;
+}
+
+/* ---------- share picture: the tree, the names and a QR code to the gift ---------- */
+let qrModule = null;
+async function makePoster() {
+  if (exporting) return;
+  const btn = field('btnPoster');
+  btn.disabled = true;
+  try {
+    if (!qrModule) qrModule = await import(SITE + 'vendor/qrcode/qrcode.mjs');
+    const url = giftLink(ROUTE.id);
+    const qr = qrModule.default(0, 'M');
+    qr.addData(url);
+    qr.make();
+
+    const W = 1080, H = 1920, sceneH = 1380;
+    const out = document.createElement('canvas');
+    out.width = W; out.height = H;
+    const ctx = out.getContext('2d');
+    ctx.fillStyle = '#02040a';
+    ctx.fillRect(0, 0, W, H);
+
+    /* one still of the lit tree, composed for a tall frame, then back to the live view */
+    const saved = { t: clockT, playing, fade: letterFade };
+    playing = false;
+    letterFade = 0;
+    applyView(W / sceneH);
+    sizeBuffers(W, sceneH, 1);
+    render(12.6);
+    ctx.drawImage(canvas, 0, 0, W, sceneH);
+    letterFade = saved.fade;
+    layout();
+    clockT = saved.t;
+    playing = saved.playing;
+    render(clockT);
+
+    const fade = ctx.createLinearGradient(0, sceneH - 260, 0, sceneH);
+    fade.addColorStop(0, 'rgba(2,4,10,0)');
+    fade.addColorStop(1, 'rgba(2,4,10,1)');
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, sceneH - 260, W, 260);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(130,180,255,0.7)';
+    ctx.shadowBlur = 24;
+    ctx.fillStyle = '#eef6ff';
+    ctx.font = `400 64px ${LETTER_FONT}`;
+    ctx.fillText(`送给 ${GIFT.to}`, W / 2, sceneH + 10, W - 120);
+    ctx.font = `400 38px ${LETTER_FONT}`;
+    ctx.fillStyle = 'rgba(210,228,250,0.8)';
+    ctx.fillText(GIFT.from ? `${GIFT.from} 送你一棵会发光的圣诞树` : '有一棵会发光的圣诞树送给你', W / 2, sceneH + 90, W - 120);
+    ctx.shadowBlur = 0;
+
+    const n = qr.getModuleCount();
+    const box = 300, quiet = 22, cell = (box - quiet * 2) / n;
+    const qx = (W - box) / 2, qy = sceneH + 160;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(qx, qy, box, box, 22) : ctx.rect(qx, qy, box, box);
+    ctx.fill();
+    ctx.fillStyle = '#02040a';
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        if (qr.isDark(r, c)) ctx.fillRect(qx + quiet + c * cell, qy + quiet + r * cell, Math.ceil(cell), Math.ceil(cell));
+      }
+    }
+    ctx.font = '600 30px -apple-system,"PingFang SC",sans-serif';
+    ctx.fillStyle = 'rgba(200,220,245,0.62)';
+    ctx.fillText('长按识别二维码，打开圣诞礼物', W / 2, qy + box + 50);
+
+    const data = out.toDataURL('image/jpeg', 0.9);
+    field('posterImg').src = data;
+    field('posterSave').href = data;
+    field('posterSave').download = `送给${GIFT.to}的圣诞树.jpg`;
+    showLayer(posterLayer);
+  } catch (e) {
+    console.error(e);
+    alert('分享图生成失败，请刷新页面后再试。');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* ---------- page start-up by route ---------- */
+async function startPage() {
+  const give = field('btnGive');
+  give.hidden = location.protocol === 'file:' || ROUTE.mode === 'create' || ROUTE.mode === 'manage';
+
+  if (ROUTE.mode === 'gift') {
+    field('bootMsg').textContent = '正在打开礼物';
+    const mine = mineFor(ROUTE.id);
+    let r = await api('GET', 'gifts/' + ROUTE.id, null, mine && mine.key);
+    if (r.status === 403 && mine) r = await api('GET', 'gifts/' + ROUTE.id);   // an old key: read as a guest
+    if (r.status === 200) {
+      setGift(r.data);
+      if (!params.has('t') && !params.has('autoplay')) openGate();
+      else startShow();
+    } else if (r.status === 404) {
+      gateProblem('没有找到这份礼物', '链接可能不完整，或者礼物已经被删除', 'home');
+    } else {
+      gateProblem('网络不太好', '请稍后再试', 'retry');
+    }
+    return;
+  }
+
+  /* the default tree keeps playing behind the panels */
+  if (ROUTE.mode === 'create' || ROUTE.mode === 'manage') {
+    clockT = 12;
+    playing = true;
+  }
+
+  if (ROUTE.mode === 'create') {
+    try {
+      const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+      if (d) { fillForm(d); field('inCode').value = d.code || ''; }
+    } catch (e) { /* ignore */ }
+    const code = new URLSearchParams(location.search).get('code');
+    if (code) field('inCode').value = code;
+    updateCounts();
+    openEditor();
+    return;
+  }
+
+  if (ROUTE.mode === 'manage') {
+    await loadManage();
+    openManage();
+    return;
+  }
+
+  if (!params.has('t') && !params.has('autoplay')) openGate();
+}
+
 
 /* ---------- taps on the picture: ornament wish, firework, or hide the buttons ---------- */
 const wishVec = new THREE.Vector3();
@@ -3625,7 +4280,8 @@ function pointOnFrame(e) {
 }
 
 function handleTap(e) {
-  if (exporting || !gate.hidden) return;
+  if (exporting || !gate.hidden || layerOpen()) return;
+  if (letterOpen) { setLetter(false); return; }             // a tap puts the letter away
   const touch = e.pointerType === 'touch';
   const { u, v } = pointOnFrame(e);
   const hit = ornamentAt(u, v, touch ? 0.035 : 0.025);
@@ -3652,19 +4308,51 @@ canvas.addEventListener('pointermove', (e) => {
 });
 
 btnSound.addEventListener('click', () => setSound(!sound.on));
-btnCustom.addEventListener('click', openEditor);
 field('btnStart').addEventListener('click', startShow);
-field('btnClose').addEventListener('click', () => { custom.hidden = true; });
-field('customForm').addEventListener('submit', applyEditor);
 
 btnPause.addEventListener('click', togglePause);
 btnReplay.addEventListener('click', replay);
 btnSource.addEventListener('click', () => setCode(!codeOn));
 btnExport.addEventListener('click', startExport);
 
+/* letter, end of a gift */
+for (const id of ['btnLetter', 'btnLetter2']) field(id).addEventListener('click', () => setLetter(!letterOpen));
+field('btnAgain').addEventListener('click', () => { endBar.hidden = true; replay(); });
+
+/* create / edit form */
+field('editorForm').addEventListener('submit', submitForm);
+field('editorForm').addEventListener('input', () => { updateCounts(); saveDraft(); });
+field('inCode').addEventListener('blur', () => {
+  const c = readCode();
+  if (c.code) field('inCode').value = c.code.replace(/^(.{4})(.{4})(.{4})$/, '$1-$2-$3');
+});
+field('btnPreview').addEventListener('click', previewForm);
+field('btnBackEdit').addEventListener('click', openEditor);
+field('btnPreviewSubmit').addEventListener('click', () => submitForm());
+field('btnEditorClose').addEventListener('click', () => { setGift(GIFT); openManage(); });
+
+/* sender's page */
+field('btnManage').addEventListener('click', () => openManage());
+field('btnEdit').addEventListener('click', openEditor);
+field('btnWatch').addEventListener('click', () => { showLayer(null); startShow(); });
+field('btnExport2').addEventListener('click', startExport);
+field('btnPoster').addEventListener('click', makePoster);
+field('btnPosterClose').addEventListener('click', () => openManage());
+field('btnCopy').addEventListener('click', async () => {
+  const ok = await copyText(field('outLink'));
+  field('manageNotice').textContent = ok ? '链接已复制，发给对方即可' : '请长按或选中上面的链接复制';
+});
+
+/* Escape steps back one level */
+function stepBack() {
+  if (!posterLayer.hidden) openManage();
+  else if (!editorLayer.hidden && ROUTE.mode === 'manage') openManage();
+  else if (!manageLayer.hidden && !field('manageBody').hidden) showLayer(null);
+}
+
 window.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (!custom.hidden) { if (e.key === 'Escape') custom.hidden = true; return; }   // typing in the editor
+  if (layerOpen()) { if (e.key === 'Escape') stepBack(); return; }   // typing in a form
   if (e.target instanceof HTMLButtonElement && (e.code === 'Space' || e.key === 'Enter')) return;
   const k = e.key.toLowerCase();
   if (!gate.hidden) { if (e.code === 'Space' || e.key === 'Enter') { e.preventDefault(); startShow(); } return; }
@@ -3673,6 +4361,8 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'h') toggleUI();
   else if (k === 'c') setCode(!codeOn);
   else if (k === 'm') setSound(!sound.on);
+  else if (k === 'l' && GIFT.letter && ROUTE.mode !== 'home') setLetter(!letterOpen);
+  else if (e.key === 'Escape' && letterOpen) setLetter(false);
 });
 
 /* =====================================================================
@@ -3698,9 +4388,13 @@ function pickMime(withSound) {
   return null;
 }
 
+/* a gift with a letter records the letter too */
+const exportLength = () => CONFIG.duration + (GIFT.letter && ROUTE.mode !== 'home' ? CONFIG.letter.hold : 0);
+
 function updateExportUI(t) {
-  exportFill.style.width = (clamp01(t / CONFIG.duration) * 100).toFixed(1) + '%';
-  exportTime.textContent = '00:' + String(Math.floor(t)).padStart(2, '0') + ' / 00:' + String(CONFIG.duration).padStart(2, '0');
+  const total = exportLength();
+  exportFill.style.width = (clamp01(t / total) * 100).toFixed(1) + '%';
+  exportTime.textContent = '00:' + String(Math.floor(t)).padStart(2, '0') + ' / 00:' + String(Math.round(total)).padStart(2, '0');
 }
 
 async function startExport() {
@@ -3717,7 +4411,7 @@ async function startExport() {
   }
 
   closeGate();
-  custom.hidden = true;
+  showLayer(null);
   exporting = true;
   playing = false;
   userShells.length = 0;
@@ -3760,7 +4454,7 @@ async function startExport() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'particle-christmas-tree' + (codeOn ? '-source' : '') + '.' + picked.ext;
+    a.download = (GIFT.to ? `送给${GIFT.to}的圣诞树` : 'particle-christmas-tree') + (codeOn ? '-source' : '') + '.' + picked.ext;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -3796,7 +4490,9 @@ function restoreAfterExport() {
   setDrawRanges();
   layout();
 
-  clockT = CONFIG.duration;
+  clockT = exportLength();
+  letterSeen = true;
+  letterFade = letterOpen ? 1 : 0;
   playing = true;
 }
 
@@ -3832,6 +4528,15 @@ function frameDue(now) {
   return true;
 }
 
+/* a gift's own buttons once the show has played through */
+function showEndBar() {
+  const want = ROUTE.mode === 'gift' && gate.hidden && clockT >= CONFIG.duration - 0.3;
+  if (want === endBar.hidden) {
+    endBar.hidden = !want;
+    document.body.classList.toggle('has-bar', want);
+  }
+}
+
 function frame(now) {
   requestAnimationFrame(frame);
   if (!frameDue(now)) return;
@@ -3841,12 +4546,12 @@ function frame(now) {
 
   if (exporting) {
     if (!exportStart) { render(0); return; }
-    const t = Math.min(CONFIG.duration, (performance.now() - exportStart) / 1000);
+    const t = Math.min(exportLength(), (performance.now() - exportStart) / 1000);
     clockT = t;
     updateExportUI(t);
     soundTick(t);
     render(t);
-    if (t >= CONFIG.duration) endRecording();
+    if (t >= exportLength()) endRecording();
     return;
   }
 
@@ -3861,6 +4566,9 @@ function frame(now) {
   codeFade += (target - codeFade) * Math.min(1, dt * 9);
   if (codeOn && codeFade > 0.98) codeFade = 1;
   if (!codeOn && codeFade < 0.02) codeFade = 0;
+
+  stepLetter(dt);
+  showEndBar();
 
   pointerDt = dt;
   if (dt > 0) stepPointer(dt);
@@ -3892,7 +4600,7 @@ async function boot() {
   } catch (e) { /* fallback font is part of the spec */ }
 
   refreshGreeting();
-  if (!params.has('t') && !params.has('autoplay')) openGate();
+  await startPage();
   render(clockT);
 
   bootEl.classList.add('is-done');
@@ -3906,6 +4614,10 @@ window.__tree = {
   ready,
   renderAt(t) { closeGate(); playing = false; clockT = t; render(t); },
   start: startShow,
+  route: ROUTE,
+  gift: GIFT,
+  setGift,
+  setLetter,
   setCode,
   get time() { return clockT; },
 };

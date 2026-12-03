@@ -8,17 +8,16 @@
 
 ## 怎么送给别人
 
-1. 打开页面，点 **点击点亮**。
-2. 点 **定制**，填写对方名字、祝福语和署名。
-3. 点 **应用并复制链接**，把链接发给对方。
+所有人都能免费观看。定制祝福和导出视频需要兑换码。
 
-名字写在链接的 `#` 后面，浏览器不会把这部分发给服务器；但拿到链接的人都能看到。也可以手动拼接：
+1. 打开 `/create`，输入兑换码（`TREE-XXXX-XXXX`），填写对方名字、树上的祝福、署名，还可以写一封 200 字以内的信。
+2. 点 **预览** 看对方会看到的样子，满意后点 **生成链接**。
+3. 进入自己的**管理页**（`/m/<编号>`）：复制分享链接、生成带二维码的分享图、修改祝福、导出视频，还能看到对方有没有打开。
+4. 对方打开 `/g/<编号>`，点一下封面开始播放，结尾会出现那封信。
 
-```
-https://icoico02.github.io/christmas-tree/#to=小明&msg=圣诞快乐&from=阿大
-```
+一个兑换码生成一份礼物。管理页丢了，到 `/create` 再输入一次兑换码就能找回。
 
-名字最多 12 个字，祝福语最多 24 个字。花体字只用于英文，中文使用系统楷体，没有楷体的设备会显示默认字体。
+上线和日常操作（生成兑换码、下架违规内容、备份）见 [docs/上线步骤.md](docs/上线步骤.md)，设计说明见 [docs/对外版计划.md](docs/对外版计划.md)。
 
 ## 操作
 
@@ -32,7 +31,8 @@ https://icoico02.github.io/christmas-tree/#to=小明&msg=圣诞快乐&from=阿�
 | `R` | 重播按钮 | 从头播放 |
 | `C` | 代码按钮 | 开关代码层 |
 | `M` | 声音按钮 | 开关声音 |
-| 导出按钮 | 导出按钮 | 录制 20 秒视频 |
+| `L` | 看信按钮 | 打开 / 收起信（礼物页） |
+| 导出按钮 | 导出按钮 | 录制视频（仅管理页） |
 
 ## 时间线
 
@@ -55,18 +55,16 @@ https://icoico02.github.io/christmas-tree/#to=小明&msg=圣诞快乐&from=阿�
 
 ## 导出视频
 
-点 **导出** 从头录制 20 秒：横屏 1920×1080，竖屏 1080×1920，开启声音时带音轨。优先 MP4，浏览器不支持时为 WebM。导出是实时录制，机器较慢时会掉帧；文件通常在 100 MB 左右。
+在管理页点 **导出** 从头录制 20 秒（有信时 29 秒，结尾显示信）：横屏 1920×1080，竖屏 1080×1920，开启声音时带音轨。优先 MP4，浏览器不支持时为 WebM。导出是实时录制，机器较慢时会掉帧；文件通常在 100 MB 左右。
 
 ## 本地运行
 
-- 直接双击 `index.html`：需要联网，从 CDN 加载 Three.js。
-- 或启动本地服务器，使用仓库自带的 Three.js：
-
 ```bash
-python3 -m http.server 8000
+npm run dev      # http://localhost:8788/ ，礼物存在内存里，兑换码 TREE-TEST-xxxx 各能用一次
+npm test         # 接口测试
 ```
 
-然后打开 <http://localhost:8000/>。
+不需要安装依赖（Node 18 以上）。直接双击 `index.html` 也能看默认的圣诞树（从 CDN 加载 Three.js），但不能定制。
 
 网址参数：`?autoplay` 跳过开场直接播放，`?t=12` 停在第 12 秒。
 
@@ -77,18 +75,25 @@ python3 -m http.server 8000
 ## 文件
 
 ```
-index.html    页面和全部代码（字体已内嵌）
-share.jpg     分享预览图
-vendor/       Three.js 0.169.0 与 Great Vibes 字体，附各自许可证
+index.html          页面和全部前端代码（字体已内嵌），按网址区分首页、定制页、礼物页、管理页
+_redirects          Cloudflare Pages 路由
+functions/          接口（Cloudflare Pages Functions）
+  api/gifts/        创建、读取、修改礼物
+  _lib/             校验规则、敏感词、数据存储（Supabase / 本地内存）
+supabase/tree.sql   数据库表和函数，在 Supabase SQL Editor 里运行
+scripts/            本地服务器和接口测试
+share.jpg           分享预览图
+vendor/             Three.js 0.169.0、Great Vibes 字体、qrcode-generator，附各自许可证
 ```
 
 ## 第三方内容
 
 - [Three.js](https://threejs.org/) 0.169.0，MIT 许可，见 `vendor/three/LICENSE`。
 - [Great Vibes](https://fonts.google.com/specimen/Great+Vibes) 字体，SIL OFL 1.1，见 `vendor/fonts/OFL.txt`。
+- [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 2.0.4，MIT 许可，见 `vendor/qrcode/LICENSE`。
 
 ## 已知限制
 
 - 微信等应用内的链接预览受对方规则限制，不一定显示预览图。
-- 页面托管在 GitHub Pages，部分网络环境访问较慢。
+- 页面托管在海外（Cloudflare），部分网络环境访问较慢；微信是否拦截域名需要上线前实测。
 - iPhone Safari 上的视频导出和各类真机的流畅度还没有充分验证。

@@ -1,0 +1,15 @@
+# Cloudflare Pages: one page serves every route; the script reads the path.
+/create        /index.html   200
+/g/*           /index.html   200
+/m/*           /index.html   200
+
+# working files in the repository are not part of the site
+/docs/*        /   302
+/supabase/*    /   302
+/scripts/*     /   302
+/functions/*   /   302
+/backup/*      /   302
+/v2/*          /   302
+/dist/*        /   302
+/preview/*     /   302
+/package.json  /   302
