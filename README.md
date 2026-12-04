@@ -2,7 +2,7 @@
 
 一个送人的网页圣诞礼物：星星沿螺旋升起点亮圣诞树，雪花飘落，烟花升空，最后拼出 “2026” 和爱心。所有画面和声音都由代码实时生成。
 
-**在线打开：<https://icoico02.github.io/christmas-tree/>**
+**在线打开：<https://xmtree.gift4u.qd.je/>**
 
 ![预览](share.jpg)
 
