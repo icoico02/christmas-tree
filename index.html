@@ -164,6 +164,10 @@
   .panel .status.is-open{background:rgba(255,205,120,.1);color:#ffe3b0}
   .panel .link-row{display:flex;gap:6px;align-items:stretch;margin:4px 0 12px}
   .panel .link-row input{margin:0;font-size:13px}
+  .panel .qr-row{display:flex;gap:14px;align-items:center;margin:0 0 14px}
+  .panel .qr-row img{flex:none;width:112px;height:112px;border-radius:12px;background:#fff;
+    user-select:auto;-webkit-user-select:auto;-webkit-touch-callout:default}
+  .panel .qr-row p{margin:0 0 8px;font-size:12px;line-height:1.7;color:var(--ink)}
   .panel .mine{margin:14px 0 0;padding-top:12px;border-top:1px solid var(--line);font-size:12px;line-height:1.9;color:var(--ink)}
   .panel .mine ul{margin:4px 0 0;padding-left:18px}
   .panel .btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
@@ -306,8 +310,15 @@
     <div id="manageBody" hidden>
       <label>分享链接，发给对方</label>
       <div class="link-row"><input id="outLink" readonly /><button class="btn btn-primary" id="btnCopy" type="button">复制</button></div>
+      <div class="qr-row" id="qrRow" hidden>
+        <img id="qrImg" alt="礼物二维码" />
+        <div>
+          <p>对方扫码就能打开礼物。<br />手机上长按二维码可以保存。</p>
+          <a class="btn" id="qrSave" download="圣诞树二维码.png">保存二维码</a>
+        </div>
+      </div>
       <div class="row is-left">
-        <button class="btn" id="btnPoster" type="button">分享图</button>
+        <button class="btn" id="btnPoster" type="button">生成分享海报</button>
         <button class="btn" id="btnExport2" type="button">导出视频</button>
         <button class="btn" id="btnEdit" type="button">修改祝福</button>
         <button class="btn btn-primary" id="btnWatch" type="button">看效果</button>
@@ -4118,6 +4129,8 @@ async function saveGift(g) {
   if (r.status === 200) {
     setGift(g);
     rememberGift(ROUTE.id, manageKey, g.to);
+    field('manageTitle').textContent = `送给 ${g.to} 的圣诞树`;
+    showQr();
     openManage('已保存，对方再打开链接就会看到新的内容');
   } else if (r.status === 400) editorMessage((r.data.errors || ['内容不符合要求']).join('\n'), true);
   else if (r.status === 403) editorMessage('管理链接已经失效，请到定制页重新输入兑换码找回', true);
@@ -4183,6 +4196,7 @@ async function loadManage() {
   field('manageTitle').textContent = `送给 ${r.data.to} 的圣诞树`;
   field('manageNotice').textContent = fresh;
   field('outLink').value = giftLink(ROUTE.id);
+  showQr();
   field('manageBody').hidden = false;
   setManageStatus(r.data.firstOpened);
   return null;
@@ -4190,16 +4204,67 @@ async function loadManage() {
 
 /* ---------- share picture: the tree, the names and a QR code to the gift ---------- */
 let qrModule = null;
+async function makeQr(url) {
+  if (!qrModule) qrModule = await import(SITE + 'vendor/qrcode/qrcode.mjs');
+  const qr = qrModule.default(0, 'M');
+  qr.addData(url);
+  qr.make();
+  return qr;
+}
+
+/* white rounded card with the code in it; quiet zone kept so every scanner reads it */
+function drawQr(ctx, qr, x, y, box, quiet, radius) {
+  const n = qr.getModuleCount();
+  const cell = (box - quiet * 2) / n;
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.roundRect ? ctx.roundRect(x, y, box, box, radius) : ctx.rect(x, y, box, box);
+  ctx.fill();
+  ctx.fillStyle = '#02040a';
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      if (qr.isDark(r, c)) ctx.fillRect(x + quiet + c * cell, y + quiet + r * cell, Math.ceil(cell), Math.ceil(cell));
+    }
+  }
+}
+
+/* the plain code for the sender's page: shown in the panel, saved as a PNG with a caption */
+async function showQr() {
+  try {
+    const qr = await makeQr(giftLink(ROUTE.id));
+    const W = 720, H = 840, box = 600;
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+    drawQr(ctx, qr, (W - box) / 2, 50, box, 36, 0);
+    ctx.fillStyle = '#1d1d1f';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `600 34px -apple-system,"PingFang SC",sans-serif`;
+    ctx.fillText(GIFT.to ? `扫码打开 · 送给 ${GIFT.to} 的圣诞树` : '扫码打开圣诞礼物', W / 2, H - 76, W - 60);
+    const full = cv.toDataURL('image/png');
+
+    const small = document.createElement('canvas');
+    small.width = small.height = 336;
+    drawQr(small.getContext('2d'), qr, 0, 0, 336, 18, 0);
+    field('qrImg').src = small.toDataURL('image/png');
+    field('qrSave').href = full;
+    field('qrSave').download = GIFT.to ? `送给${GIFT.to}的圣诞树-二维码.png` : '圣诞树二维码.png';
+    field('qrRow').hidden = false;
+  } catch (e) {
+    console.error(e);
+    field('qrRow').hidden = true;
+  }
+}
+
 async function makePoster() {
   if (exporting) return;
   const btn = field('btnPoster');
   btn.disabled = true;
   try {
-    if (!qrModule) qrModule = await import(SITE + 'vendor/qrcode/qrcode.mjs');
-    const url = giftLink(ROUTE.id);
-    const qr = qrModule.default(0, 'M');
-    qr.addData(url);
-    qr.make();
+    const qr = await makeQr(giftLink(ROUTE.id));
 
     const W = 1080, H = 1920, sceneH = 1380;
     const out = document.createElement('canvas');
@@ -4240,19 +4305,9 @@ async function makePoster() {
     ctx.fillText(GIFT.from ? `${GIFT.from} 送你一棵会发光的圣诞树` : '有一棵会发光的圣诞树送给你', W / 2, sceneH + 90, W - 120);
     ctx.shadowBlur = 0;
 
-    const n = qr.getModuleCount();
-    const box = 300, quiet = 22, cell = (box - quiet * 2) / n;
+    const box = 300;
     const qx = (W - box) / 2, qy = sceneH + 160;
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.roundRect ? ctx.roundRect(qx, qy, box, box, 22) : ctx.rect(qx, qy, box, box);
-    ctx.fill();
-    ctx.fillStyle = '#02040a';
-    for (let r = 0; r < n; r++) {
-      for (let c = 0; c < n; c++) {
-        if (qr.isDark(r, c)) ctx.fillRect(qx + quiet + c * cell, qy + quiet + r * cell, Math.ceil(cell), Math.ceil(cell));
-      }
-    }
+    drawQr(ctx, qr, qx, qy, box, 22, 22);
     ctx.font = '600 30px -apple-system,"PingFang SC",sans-serif';
     ctx.fillStyle = 'rgba(200,220,245,0.62)';
     ctx.fillText('长按识别二维码，打开圣诞礼物', W / 2, qy + box + 50);
