@@ -86,6 +86,43 @@ try {
     key = r.data.manageKey;
   });
 
+  if (!remote) {
+    await check('multi-gift code makes 3 gifts, then says used_up', async () => {
+      const ids = [];
+      for (let i = 0; i < 3; i++) {
+        const r = await call('POST', '/api/gifts', { code: 'TREE-MANY-AAAA', ...gift, to: '朋友' + i });
+        assert.equal(r.status, 201, JSON.stringify(r.data));
+        assert.equal(r.data.remaining, 2 - i);
+        ids.push(r.data.id);
+      }
+      assert.equal(new Set(ids).size, 3);
+      const r = await call('POST', '/api/gifts', { code: 'TREE-MANY-AAAA', ...gift });
+      assert.equal(r.status, 409);
+      assert.equal(r.data.error, 'used_up');
+      assert.equal(r.data.uses, 3);
+    });
+
+    await check('recover: list the gifts of a code, then get a fresh manage key', async () => {
+      const list = await call('POST', '/api/recover', { code: 'tree many aaaa' });
+      assert.equal(list.status, 200);
+      assert.deepEqual(list.data.gifts.map((g) => g.to), ['朋友0', '朋友1', '朋友2']);
+      const pick = list.data.gifts[1].id;
+      const r = await call('POST', '/api/recover', { code: 'TREE-MANY-AAAA', id: pick });
+      assert.equal(r.status, 200);
+      const m = await call('GET', `/api/gifts/${pick}`, undefined, { 'X-Manage-Key': r.data.manageKey });
+      assert.equal(m.status, 200);
+      assert.equal(m.data.to, '朋友1');
+      assert.equal((await call('POST', '/api/recover', { code: 'TREE-TEST-AAAA', id: pick })).status, 403, 'gift of another code');
+      assert.equal((await call('POST', '/api/recover', { code: 'TREE-NONE-AAAA' })).status, 403);
+    });
+
+    await check('expired code → 410', async () => {
+      const r = await call('POST', '/api/gifts', { code: 'TREE-EXPD-AAAA', ...gift });
+      assert.equal(r.status, 410);
+      assert.equal(r.data.error, 'expired');
+    });
+  }
+
   await check('missing name / too long / banned word → 400', async () => {
     for (const bad of [{ ...gift, to: '' }, { ...gift, msg: '字'.repeat(25) }, { ...gift, letter: '字'.repeat(201) },
       { ...gift, letter: '1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11' }, { ...gift, msg: '加 微 信 有惊喜' }]) {

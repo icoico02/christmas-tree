@@ -39,15 +39,51 @@ create table if not exists tree.attempts (
 );
 create index if not exists attempts_ip_at on tree.attempts (ip_key, at);
 
+-- 有效期、可用次数、发货（2026-12 加入；旧数据按“永久有效、可用 1 次”处理）
+alter table tree.codes add column if not exists max_uses   int not null default 1;
+alter table tree.codes add column if not exists used_count int not null default 0;
+alter table tree.codes add column if not exists expires_at timestamptz;     -- 空 = 永久有效
+alter table tree.codes add column if not exists shipped_at timestamptz;     -- 空 = 还没发给买家
+do $$ begin
+  alter table tree.codes add constraint codes_max_uses_range check (max_uses between 1 and 100);
+exception when duplicate_object then null; end $$;
+update tree.codes c set used_count = (select count(*) from tree.gifts g where g.code = c.code)
+ where c.used_count = 0 and c.status = 'used';
+-- 一个码可以生成多份礼物
+alter table tree.gifts drop constraint if exists gifts_code_key;
+create index if not exists gifts_code on tree.gifts (code);
+
 alter table tree.codes    enable row level security;
 alter table tree.gifts    enable row level security;
 alter table tree.attempts enable row level security;
 revoke all on all tables in schema tree from public, anon, authenticated;
 
+-- 同一个 IP 60 秒内输错 10 次就先停一停（只有输错才计数）。返回还要等的秒数，0 = 可以试
+create or replace function tree.wait_seconds(p_ip text) returns int
+language plpgsql security definer set search_path = '' as $$
+declare v_misses int; v_oldest timestamptz;
+begin
+  select count(*), min(at) into v_misses, v_oldest
+    from tree.attempts where ip_key = p_ip and at > now() - interval '60 seconds';
+  if v_misses < 10 then return 0; end if;
+  return greatest(1, ceil(extract(epoch from (v_oldest + interval '60 seconds' - now())))::int);
+end $$;
+
+create or replace function tree.record_miss(p_ip text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  insert into tree.attempts (ip_key) values (p_ip);
+  delete from tree.attempts where at < now() - interval '1 day';
+end $$;
+revoke all on function tree.wait_seconds(text), tree.record_miss(text) from public, anon, authenticated;
+
 -- ---------------------------------------------------------------------------
--- 兑换并创建礼物。核对兑换码和标记已用在同一个事务里，同一个码不会被用两次。
--- 返回 {"result":"ok","id"} / {"result":"used","id"} / {"result":"bad_code"} /
---      {"result":"rate_limited","retry_after":秒}
+-- 兑换并创建礼物。核对、计数和创建在同一个事务里，次数不会超用。
+-- 返回 {"result":"ok","id","remaining"}
+--      {"result":"used","id"}        只能用 1 次的码已经用过：换上新管理密钥（= 找回管理页）
+--      {"result":"used_up","uses"}   多次码的次数用完了
+--      {"result":"expired"}          过期了
+--      {"result":"bad_code"} / {"result":"rate_limited","retry_after":秒}
 -- ---------------------------------------------------------------------------
 create or replace function public.tree_create_gift(
   p_code text, p_ip text, p_id text, p_manage_hash text,
@@ -55,35 +91,73 @@ create or replace function public.tree_create_gift(
 ) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
-  v_row    tree.codes%rowtype;
-  v_misses int;
-  v_oldest timestamptz;
+  v_row  tree.codes%rowtype;
+  v_wait int := tree.wait_seconds(p_ip);
 begin
-  -- 同一个 IP 60 秒内输错 10 次就先停一停（只有输错才计数）
-  select count(*), min(at) into v_misses, v_oldest
-    from tree.attempts where ip_key = p_ip and at > now() - interval '60 seconds';
-  if v_misses >= 10 then
-    return jsonb_build_object('result', 'rate_limited',
-      'retry_after', greatest(1, ceil(extract(epoch from (v_oldest + interval '60 seconds' - now())))::int));
-  end if;
+  if v_wait > 0 then return jsonb_build_object('result', 'rate_limited', 'retry_after', v_wait); end if;
 
   select * into v_row from tree.codes where code = p_code for update;
 
   if not found or v_row.status = 'void' then
-    insert into tree.attempts (ip_key) values (p_ip);
-    delete from tree.attempts where at < now() - interval '1 day';
+    perform tree.record_miss(p_ip);
     return jsonb_build_object('result', 'bad_code');
   end if;
 
-  if v_row.status = 'used' then
-    -- 再次输入兑换码 = 找回管理链接：换上新的管理密钥，旧链接失效；内容不动
-    update tree.gifts set manage_hash = p_manage_hash where id = v_row.gift_id;
-    return jsonb_build_object('result', 'used', 'id', v_row.gift_id);
+  if v_row.used_count >= v_row.max_uses then
+    if v_row.max_uses = 1 then
+      -- 只能用 1 次的码再输一次 = 找回管理页：换上新的管理密钥，旧链接失效；内容不动
+      update tree.gifts set manage_hash = p_manage_hash where id = v_row.gift_id;
+      return jsonb_build_object('result', 'used', 'id', v_row.gift_id);
+    end if;
+    return jsonb_build_object('result', 'used_up', 'uses', v_row.max_uses);
+  end if;
+
+  if v_row.expires_at is not null and v_row.expires_at <= now() then
+    return jsonb_build_object('result', 'expired');
   end if;
 
   insert into tree.gifts (id, code, to_name, msg, letter, from_name, manage_hash)
     values (p_id, p_code, p_to, coalesce(p_msg, ''), coalesce(p_letter, ''), coalesce(p_from, ''), p_manage_hash);
-  update tree.codes set status = 'used', gift_id = p_id, used_at = now() where code = p_code;
+  update tree.codes
+     set used_count = used_count + 1,
+         status = case when used_count + 1 >= max_uses then 'used' else 'unused' end,
+         gift_id = coalesce(gift_id, p_id),
+         used_at = now()
+   where code = p_code;
+  return jsonb_build_object('result', 'ok', 'id', p_id, 'remaining', v_row.max_uses - v_row.used_count - 1);
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- 找回管理页：先列出这个码生成过的礼物，再为选中的那份换一个新的管理密钥。
+-- 过期的码也能找回；作废的码不能。输错同样计入限流。
+-- ---------------------------------------------------------------------------
+create or replace function public.tree_recover_list(p_code text, p_ip text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare v_wait int := tree.wait_seconds(p_ip); v_row tree.codes%rowtype;
+begin
+  if v_wait > 0 then return jsonb_build_object('result', 'rate_limited', 'retry_after', v_wait); end if;
+  select * into v_row from tree.codes where code = p_code;
+  if not found or v_row.status = 'void' then
+    perform tree.record_miss(p_ip);
+    return jsonb_build_object('result', 'bad_code');
+  end if;
+  return jsonb_build_object('result', 'ok', 'uses', v_row.max_uses, 'used', v_row.used_count, 'gifts',
+    coalesce((select jsonb_agg(jsonb_build_object('id', g.id, 'to', g.to_name, 'createdAt', g.created_at) order by g.created_at)
+                from tree.gifts g where g.code = p_code and g.status = 'ok'), '[]'::jsonb));
+end $$;
+
+create or replace function public.tree_recover_gift(p_code text, p_ip text, p_id text, p_manage_hash text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare v_wait int := tree.wait_seconds(p_ip);
+begin
+  if v_wait > 0 then return jsonb_build_object('result', 'rate_limited', 'retry_after', v_wait); end if;
+  update tree.gifts g set manage_hash = p_manage_hash
+   where g.id = p_id and g.code = p_code and g.status = 'ok'
+     and exists (select 1 from tree.codes c where c.code = p_code and c.status <> 'void');
+  if not found then
+    perform tree.record_miss(p_ip);
+    return jsonb_build_object('result', 'bad_code');
+  end if;
   return jsonb_build_object('result', 'ok', 'id', p_id);
 end $$;
 
@@ -159,16 +233,21 @@ revoke all on function public.tree_read_gift(text)                              
 revoke all on function public.tree_manage_gift(text, text)                               from public, anon, authenticated;
 revoke all on function public.tree_update_gift(text, text, text, text, text, text)       from public, anon, authenticated;
 revoke all on function public.tree_make_codes(text, int)                                 from public, anon, authenticated;
+revoke all on function public.tree_recover_list(text, text)                              from public, anon, authenticated;
+revoke all on function public.tree_recover_gift(text, text, text, text)                  from public, anon, authenticated;
 grant execute on function public.tree_create_gift(text, text, text, text, text, text, text, text) to service_role;
 grant execute on function public.tree_read_gift(text)                                     to service_role;
 grant execute on function public.tree_manage_gift(text, text)                             to service_role;
 grant execute on function public.tree_update_gift(text, text, text, text, text, text)     to service_role;
 grant execute on function public.tree_make_codes(text, int)                               to service_role;
+grant execute on function public.tree_recover_list(text, text)                            to service_role;
+grant execute on function public.tree_recover_gift(text, text, text, text)                to service_role;
 
 -- 控制台里方便查看的视图（同样只有 service_role 能读）
-create or replace view tree.overview with (security_invoker = true) as
-  select c.code, c.batch, c.status as code_status, c.note, c.used_at,
+drop view if exists tree.overview;
+create view tree.overview with (security_invoker = true) as
+  select c.code, c.batch, c.status as code_status, c.used_count, c.max_uses, c.expires_at, c.shipped_at, c.note, c.used_at,
          g.id as gift_id, g.to_name, g.from_name, g.status as gift_status, g.first_opened
-    from tree.codes c left join tree.gifts g on g.id = c.gift_id
-   order by c.created_at desc;
+    from tree.codes c left join tree.gifts g on g.code = c.code
+   order by c.created_at desc, g.created_at;
 revoke all on tree.overview from public, anon, authenticated;

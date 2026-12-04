@@ -292,7 +292,7 @@
       <button class="btn btn-primary" id="btnSubmit" type="submit">生成链接</button>
     </div>
     <div class="mine" id="mine" hidden>你送出的礼物：<ul id="mineList"></ul></div>
-    <p class="note" id="editorNote">兑换码可以在店铺购买。一个兑换码生成一份礼物，生成后还能随时修改祝福、导出视频。</p>
+    <p class="note" id="editorNote">兑换码可以在店铺购买。生成后还能随时修改祝福、导出视频。<br />管理页找不到了？<a href="#" id="openRecover">用兑换码找回</a></p>
   </form>
 </div>
 
@@ -311,9 +311,25 @@
         <button class="btn" id="btnEdit" type="button">修改祝福</button>
         <button class="btn btn-primary" id="btnWatch" type="button">看效果</button>
       </div>
-      <p class="note">这是你的管理页，请收藏这个网址。对方打开后，这里会显示“已打开”。<br />管理页丢了也没关系：到 <a href="create">定制页</a> 再输入一次兑换码就能找回（之前的管理页会失效）。</p>
+      <p class="note">这是你的管理页，请收藏这个网址。对方打开后，这里会显示“已打开”。<br />管理页丢了也没关系：到 <a href="create#recover">定制页</a> 点“用兑换码找回”（之前的管理页会失效）。</p>
     </div>
   </div>
+</div>
+
+<div class="layer" id="recoverLayer" hidden>
+  <form class="panel" id="recoverForm" autocomplete="off" novalidate>
+    <h2>找回管理页</h2>
+    <label>兑换码
+      <input id="inRecoverCode" class="code-input" maxlength="16" placeholder="TREE-XXXX-XXXX" autocapitalize="characters" spellcheck="false" />
+    </label>
+    <p class="msg" id="recoverMsg" role="status"></p>
+    <div class="mine" id="recoverList" hidden>选择要找回的礼物：<ul id="recoverItems"></ul></div>
+    <div class="row">
+      <button class="btn" id="btnRecoverClose" type="button">返回</button>
+      <button class="btn btn-primary" type="submit">查找</button>
+    </div>
+    <p class="note">找回后会得到一个新的管理页，这份礼物之前的管理页会失效。发给对方的礼物链接不变。</p>
+  </form>
 </div>
 
 <div class="layer" id="posterLayer" hidden>
@@ -3699,9 +3715,10 @@ const gate = document.getElementById('gate');
 const editorLayer = document.getElementById('editorLayer');
 const manageLayer = document.getElementById('manageLayer');
 const posterLayer = document.getElementById('posterLayer');
+const recoverLayer = document.getElementById('recoverLayer');
 const previewBar = document.getElementById('previewBar');
 const endBar = document.getElementById('endBar');
-const LAYERS = [editorLayer, manageLayer, posterLayer];
+const LAYERS = [editorLayer, manageLayer, posterLayer, recoverLayer];
 const layerOpen = () => LAYERS.some((l) => !l.hidden);
 const wishBox = document.getElementById('wish');
 const field = (id) => document.getElementById(id);
@@ -4005,14 +4022,17 @@ async function createGift(code, g) {
   editorMessage('正在生成…');
   const r = await api('POST', 'gifts', { code, ...g });
   busy(false);
-  if (r.status === 201 || r.status === 409) {
+  if (r.status === 201 || (r.status === 409 && r.data.id)) {
     rememberGift(r.data.id, r.data.manageKey, r.status === 201 ? g.to : '');
     try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* ignore */ }
-    location.href = manageLink(r.data.id, r.data.manageKey) + (r.status === 201 ? '&new=1' : '&found=1');
+    const left = r.status === 201 && r.data.remaining > 0 ? '&left=' + r.data.remaining : '';
+    location.href = manageLink(r.data.id, r.data.manageKey) + (r.status === 201 ? '&new=1' + left : '&found=1');
     return;
   }
   openEditor();
   if (r.status === 403) editorMessage('兑换码不对，请检查后再试', true);
+  else if (r.status === 410) editorMessage('这个兑换码已经过期了。之前用它生成的礼物不受影响', true);
+  else if (r.status === 409) editorMessage(`这个兑换码的 ${r.data.uses} 份礼物都已经生成了。要修改之前的礼物，请点下面的“用兑换码找回”`, true);
   else if (r.status === 400) editorMessage((r.data.errors || ['内容不符合要求']).join('\n'), true);
   else if (r.status === 429) {
     let wait = r.data.retryAfter || 60;
@@ -4025,6 +4045,64 @@ async function createGift(code, g) {
     tick();
     retryTimer = setInterval(tick, 1000);
   } else editorMessage('网络不太好，请稍后再试。填写的内容已经保存在这台设备上', true);
+}
+
+/* ---------- get a sender's page back with the code ---------- */
+function recoverMessage(text, error) {
+  const m = field('recoverMsg');
+  m.textContent = text;
+  m.classList.toggle('is-error', !!error);
+}
+
+function openRecover() {
+  field('inRecoverCode').value = field('inCode').value;
+  field('recoverList').hidden = true;
+  recoverMessage('');
+  showLayer(recoverLayer);
+  field('inRecoverCode').focus();
+}
+
+function recoverCode() {
+  const raw = field('inRecoverCode').value.toUpperCase().replace(/[\s\-—_]/g, '');
+  return raw.length === 12 && raw.startsWith('TREE') && [...raw].every((c) => CODE_CHARS.includes(c)) ? raw : null;
+}
+
+function recoverFailed(r) {
+  if (r.status === 403) recoverMessage('兑换码不对，请检查后再试', true);
+  else if (r.status === 429) recoverMessage(`试错次数太多，请 ${r.data.retryAfter || 60} 秒后再试`, true);
+  else recoverMessage('网络不太好，请稍后再试', true);
+}
+
+async function findGifts(event) {
+  event.preventDefault();
+  const code = recoverCode();
+  if (!code) { recoverMessage('兑换码格式不对，应该像 TREE-XXXX-XXXX', true); return; }
+  recoverMessage('正在查找…');
+  const r = await api('POST', 'recover', { code });
+  if (r.status !== 200) { field('recoverList').hidden = true; recoverFailed(r); return; }
+  const gifts = r.data.gifts || [];
+  if (!gifts.length) { recoverMessage('这个兑换码还没有生成过礼物，可以直接去定制。'); return; }
+  recoverMessage(`这个兑换码已经生成 ${r.data.used} / ${r.data.uses} 份礼物`);
+  const ul = field('recoverItems');
+  ul.textContent = '';
+  for (const g of gifts) {
+    const li = document.createElement('li');
+    const a = document.createElement('a');
+    a.href = '#';
+    a.textContent = `送给 ${g.to}（${formatTime(g.createdAt)}）`;
+    a.addEventListener('click', (e) => { e.preventDefault(); recoverOne(code, g); });
+    li.append(a);
+    ul.append(li);
+  }
+  field('recoverList').hidden = false;
+}
+
+async function recoverOne(code, g) {
+  recoverMessage(`正在找回送给 ${g.to} 的礼物…`);
+  const r = await api('POST', 'recover', { code, id: g.id });
+  if (r.status !== 200) { recoverFailed(r); return; }
+  rememberGift(g.id, r.data.manageKey, g.to);
+  location.href = manageLink(g.id, r.data.manageKey) + '&recovered=1';
 }
 
 /* ---------- the sender's page ---------- */
@@ -4074,10 +4152,13 @@ function openManage(notice) {
 async function loadManage() {
   const hash = new URLSearchParams(location.hash.slice(1));
   manageKey = hash.get('k') || (mineFor(ROUTE.id) || {}).key || '';
-  const fresh = hash.has('new') ? '礼物已生成！复制下面的链接发给对方吧。'
+  const left = Number(hash.get('left')) || 0;
+  const fresh = hash.has('new')
+    ? '礼物已生成！复制下面的链接发给对方吧。' + (left ? `\n这个兑换码还能再生成 ${left} 份礼物，回到定制页再输入一次即可。` : '')
     : hash.has('found') ? '这个兑换码之前已经生成过礼物，这就是那一份，内容没有改动。需要的话可以点“修改祝福”。'
+    : hash.has('recovered') ? '已找回管理页。之前的管理页已经失效，请收藏这个网址。'
     : '';
-  if (hash.has('new') || hash.has('found')) history.replaceState(null, '', location.pathname + '#k=' + manageKey);
+  if (hash.has('new') || hash.has('found') || hash.has('recovered')) history.replaceState(null, '', location.pathname + '#k=' + manageKey);
 
   field('btnManage').hidden = false;
   field('btnExport').hidden = false;
@@ -4224,6 +4305,7 @@ async function startPage() {
     if (code) field('inCode').value = code;
     updateCounts();
     openEditor();
+    if (location.hash === '#recover') openRecover();
     return;
   }
 
@@ -4331,6 +4413,11 @@ field('btnBackEdit').addEventListener('click', openEditor);
 field('btnPreviewSubmit').addEventListener('click', () => submitForm());
 field('btnEditorClose').addEventListener('click', () => { setGift(GIFT); openManage(); });
 
+/* recover */
+field('openRecover').addEventListener('click', (e) => { e.preventDefault(); openRecover(); });
+field('recoverForm').addEventListener('submit', findGifts);
+field('btnRecoverClose').addEventListener('click', openEditor);
+
 /* sender's page */
 field('btnManage').addEventListener('click', () => openManage());
 field('btnEdit').addEventListener('click', openEditor);
@@ -4346,6 +4433,7 @@ field('btnCopy').addEventListener('click', async () => {
 /* Escape steps back one level */
 function stepBack() {
   if (!posterLayer.hidden) openManage();
+  else if (!recoverLayer.hidden) openEditor();
   else if (!editorLayer.hidden && ROUTE.mode === 'manage') openManage();
   else if (!manageLayer.hidden && !field('manageBody').hidden) showLayer(null);
 }

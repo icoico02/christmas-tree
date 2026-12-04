@@ -2,7 +2,9 @@
 // Supabase's REST API; `npm run dev` (DEV_MOCK=1) keeps everything in memory instead.
 //
 // Every method returns plain objects; the routes turn them into HTTP responses.
-//   createGift({ code, ip, id, manageHash, gift }) -> { result: 'ok'|'used'|'bad_code'|'rate_limited', id?, retryAfter? }
+//   createGift({ code, ip, id, manageHash, gift }) -> { result: 'ok'|'used'|'used_up'|'expired'|'bad_code'|'rate_limited', id?, remaining?, uses?, retryAfter? }
+//   recoverList(code, ip)                         -> { result: 'ok'|'bad_code'|'rate_limited', gifts?, uses?, used?, retryAfter? }
+//   recoverGift(code, ip, id, manageHash)         -> { result: 'ok'|'bad_code'|'rate_limited', retryAfter? }
 //   readGift(id)                                -> gift view | null       (marks first open)
 //   manageGift(id, manageHash)                  -> gift view + firstOpened | null
 //   updateGift(id, manageHash, gift)            -> true | false
@@ -33,7 +35,15 @@ function supabaseStore(env) {
         p_code: code, p_ip: ip, p_id: id, p_manage_hash: manageHash,
         p_to: gift.to, p_msg: gift.msg, p_letter: gift.letter, p_from: gift.from,
       });
-      return { result: r.result, id: r.id, retryAfter: r.retry_after };
+      return { result: r.result, id: r.id, remaining: r.remaining, uses: r.uses, retryAfter: r.retry_after };
+    },
+    async recoverList(code, ip) {
+      const r = await rpc('tree_recover_list', { p_code: code, p_ip: ip });
+      return { result: r.result, gifts: r.gifts, uses: r.uses, used: r.used, retryAfter: r.retry_after };
+    },
+    async recoverGift(code, ip, id, manageHash) {
+      const r = await rpc('tree_recover_gift', { p_code: code, p_ip: ip, p_id: id, p_manage_hash: manageHash });
+      return { result: r.result, retryAfter: r.retry_after };
     },
     readGift: (id) => rpc('tree_read_gift', { p_id: id }),
     manageGift: (id, manageHash) => rpc('tree_manage_gift', { p_id: id, p_manage_hash: manageHash }),
@@ -47,7 +57,9 @@ function supabaseStore(env) {
 }
 
 /* ---------------- memory (local development only) ----------------
-   Any code TREE-TEST-xxxx works once, like the greeting card's TEST codes. */
+   Test codes, each works the way its name says:
+     TREE-TEST-xxxx  one gift          TREE-MANY-xxxx  three gifts
+     TREE-EXPD-xxxx  already expired */
 const mem = globalThis.__treeMemory || (globalThis.__treeMemory = { codes: new Map(), gifts: new Map(), attempts: [] });
 const WINDOW_MS = 60_000;
 const MAX_MISSES = 10;
@@ -56,29 +68,64 @@ function view(g) {
   return { to: g.to, msg: g.msg, letter: g.letter, from: g.from };
 }
 
+function waitSeconds(ip) {
+  const now = Date.now();
+  mem.attempts = mem.attempts.filter((a) => now - a.at < WINDOW_MS);
+  const mine = mem.attempts.filter((a) => a.ip === ip);
+  return mine.length >= MAX_MISSES ? Math.ceil((WINDOW_MS - (now - mine[0].at)) / 1000) : 0;
+}
+const miss = (ip) => mem.attempts.push({ ip, at: Date.now() });
+
+function codeRow(code) {
+  let row = mem.codes.get(code);
+  if (!row) {
+    const kind = code.slice(4, 8);
+    if (kind === 'TEST') row = { maxUses: 1 };
+    else if (kind === 'MANY') row = { maxUses: 3 };
+    else if (kind === 'EXPD') row = { maxUses: 1, expiresAt: Date.now() - 1000 };
+    if (row) mem.codes.set(code, (row = { status: 'unused', usedCount: 0, giftIds: [], expiresAt: null, ...row }));
+  }
+  return row || null;
+}
+
 function memoryStore() {
   return {
     async createGift({ code, ip, id, manageHash, gift }) {
-      const now = Date.now();
-      mem.attempts = mem.attempts.filter((a) => now - a.at < WINDOW_MS);
-      const mine = mem.attempts.filter((a) => a.ip === ip);
-      if (mine.length >= MAX_MISSES) {
-        return { result: 'rate_limited', retryAfter: Math.ceil((WINDOW_MS - (now - mine[0].at)) / 1000) };
+      const wait = waitSeconds(ip);
+      if (wait) return { result: 'rate_limited', retryAfter: wait };
+      const row = codeRow(code);
+      if (!row || row.status === 'void') { miss(ip); return { result: 'bad_code' }; }
+      if (row.usedCount >= row.maxUses) {
+        if (row.maxUses === 1) {
+          mem.gifts.get(row.giftIds[0]).manageHash = manageHash;   // the code recovers the manage link
+          return { result: 'used', id: row.giftIds[0] };
+        }
+        return { result: 'used_up', uses: row.maxUses };
       }
-      let row = mem.codes.get(code);
-      if (!row && code.startsWith('TREETEST')) mem.codes.set(code, (row = { status: 'unused', giftId: null }));
-      if (!row || row.status === 'void') {
-        mem.attempts.push({ ip, at: now });
-        return { result: 'bad_code' };
-      }
-      if (row.status === 'used') {
-        mem.gifts.get(row.giftId).manageHash = manageHash;   // the code recovers the manage link
-        return { result: 'used', id: row.giftId };
-      }
-      mem.gifts.set(id, { ...gift, code, manageHash, status: 'ok', firstOpened: null });
-      row.status = 'used';
-      row.giftId = id;
-      return { result: 'ok', id };
+      if (row.expiresAt && row.expiresAt <= Date.now()) return { result: 'expired' };
+      mem.gifts.set(id, { ...gift, code, manageHash, status: 'ok', firstOpened: null, createdAt: new Date().toISOString() });
+      row.usedCount++;
+      row.giftIds.push(id);
+      if (row.usedCount >= row.maxUses) row.status = 'used';
+      return { result: 'ok', id, remaining: row.maxUses - row.usedCount };
+    },
+    async recoverList(code, ip) {
+      const wait = waitSeconds(ip);
+      if (wait) return { result: 'rate_limited', retryAfter: wait };
+      const row = codeRow(code);
+      if (!row || row.status === 'void') { miss(ip); return { result: 'bad_code' }; }
+      const gifts = row.giftIds.map((gid) => ({ gid, g: mem.gifts.get(gid) })).filter((x) => x.g.status === 'ok')
+        .map(({ gid, g }) => ({ id: gid, to: g.to, createdAt: g.createdAt }));
+      return { result: 'ok', gifts, uses: row.maxUses, used: row.usedCount };
+    },
+    async recoverGift(code, ip, id, manageHash) {
+      const wait = waitSeconds(ip);
+      if (wait) return { result: 'rate_limited', retryAfter: wait };
+      const row = mem.codes.get(code);
+      const g = mem.gifts.get(id);
+      if (!row || row.status === 'void' || !g || g.code !== code || g.status !== 'ok') { miss(ip); return { result: 'bad_code' }; }
+      g.manageHash = manageHash;
+      return { result: 'ok' };
     },
     async readGift(id) {
       const g = mem.gifts.get(id);

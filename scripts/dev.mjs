@@ -27,6 +27,7 @@ try {
 
 const routes = [
   { re: /^\/api\/gifts\/?$/, file: 'functions/api/gifts/index.js', params: () => ({}) },
+  { re: /^\/api\/recover\/?$/, file: 'functions/api/recover.js', params: () => ({}) },
   { re: /^\/api\/gifts\/([^/]+)\/?$/, file: 'functions/api/gifts/[id].js', params: (m) => ({ id: decodeURIComponent(m[1]) }) },
   { re: /^\/api(\/.*)?$/, file: 'functions/api/[[path]].js', params: () => ({}) },
 ];
