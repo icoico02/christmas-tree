@@ -155,6 +155,7 @@
   .panel .code-input{font:600 17px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;text-transform:uppercase}
   .panel .row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:4px}
   .panel .row.is-left{justify-content:flex-start}
+  #btnEditorClose{margin-right:auto}
   .panel .msg{min-height:18px;margin:0 0 8px;font-size:12px;line-height:1.6;color:#9fd8ff;white-space:pre-line}
   .panel .msg.is-error{color:#ffb0b8}
   .panel .note{margin:12px 0 0;font-size:11.5px;line-height:1.7;color:var(--ink-dim)}
@@ -3957,7 +3958,8 @@ function openEditor() {
   field('editorTitle').textContent = editing ? '修改祝福' : '定制一棵圣诞树';
   field('codeRow').hidden = editing;
   field('editorNote').hidden = editing;
-  field('btnEditorClose').hidden = !editing;
+  field('btnEditorClose').hidden = false;
+  field('btnEditorClose').textContent = editing ? '返回' : '返回首页';
   field('btnSubmit').textContent = editing ? '保存修改' : '生成链接';
   if (editing) fillForm(GIFT);
   editorMessage('');
@@ -4411,7 +4413,11 @@ field('inCode').addEventListener('blur', () => {
 field('btnPreview').addEventListener('click', previewForm);
 field('btnBackEdit').addEventListener('click', openEditor);
 field('btnPreviewSubmit').addEventListener('click', () => submitForm());
-field('btnEditorClose').addEventListener('click', () => { setGift(GIFT); openManage(); });
+field('btnEditorClose').addEventListener('click', () => {
+  if (ROUTE.mode === 'create') { location.href = SITE || './'; return; }   // back to the tree on the home page
+  setGift(GIFT);
+  openManage();
+});
 
 /* recover */
 field('openRecover').addEventListener('click', (e) => { e.preventDefault(); openRecover(); });
